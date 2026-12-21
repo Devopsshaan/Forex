@@ -214,6 +214,10 @@ export interface TickQualityReport {
   lastTimestampMs: number;
   activeTradingDays: number;
   spanDays: number;
+  distinctMonthsCount?: number;
+  monthsWithData?: string[];
+  brokerServer?: string;
+  sourceFileSha256?: string;
   duplicatesRemoved: number;
   invalidQuotesSkipped: number;
   invertedSpreadSkipped: number;
@@ -290,10 +294,18 @@ export function parseBrokerTickCsv(
   csvText: string,
   rawSymbol: string,
   brokerName = 'Unknown Broker',
-  requestedFormat?: TickSourceFormat
+  requestedFormat?: TickSourceFormat,
+  contractSpecOverride?: Partial<InstrumentContractSpec>
 ): { report: TickQualityReport; ticks: NormalizedTick[] } {
   const mapping = mapBrokerSymbol(rawSymbol);
-  const spec = mapping.spec;
+  const spec: InstrumentContractSpec = {
+    ...mapping.spec,
+    ...(contractSpecOverride
+      ? Object.fromEntries(
+          Object.entries(contractSpecOverride).filter(([, v]) => v !== undefined && v !== null)
+        )
+      : {}),
+  };
 
   const lines = csvText
     .replace(/\r\n/g, '\n')
@@ -434,16 +446,25 @@ export function parseBrokerTickCsv(
   const spreadP95Pips = Number((spreads[Math.floor(spreads.length * 0.95)] ?? spreadMaxPips).toFixed(3));
 
   const daySet = new Set(rawTicks.map((t) => new Date(t.timestampMs).toISOString().slice(0, 10)));
+  const monthSet = new Set(rawTicks.map((t) => new Date(t.timestampMs).toISOString().slice(0, 7)));
+  const monthsWithData = Array.from(monthSet).sort();
+  const distinctMonthsCount = monthsWithData.length;
   const activeTradingDays = daySet.size;
   const spanDays = Number(((rawTicks[rawTicks.length - 1].timestampMs - rawTicks[0].timestampMs) / 86_400_000).toFixed(2));
-  const validationGrade: ValidationGrade = activeTradingDays >= 250 ? 'EXECUTION_GRADE_TICK' : 'SHORT_WINDOW_TICK';
+  const validationGrade: ValidationGrade =
+    activeTradingDays >= 250 && distinctMonthsCount >= 12 ? 'EXECUTION_GRADE_TICK' : 'SHORT_WINDOW_TICK';
 
   const warnings: string[] = [];
   if (mapping.isFuturesProxy) {
     warnings.push('INSTRUMENT NOTICE: GC=F COMEX futures proxy is NOT broker OTC spot XAUUSD.');
   }
   if (validationGrade === 'SHORT_WINDOW_TICK') {
-    warnings.push(`Only ${activeTradingDays} trading day(s) of real ticks imported (< 250 days / ~12 months required for execution-grade validation).`);
+    warnings.push(
+      `Only ${activeTradingDays} trading day(s) across ${distinctMonthsCount} month(s) of real ticks imported (>= 250 days and >= 12 months required for execution-grade validation).`
+    );
+  }
+  if (contractSpecOverride) {
+    warnings.push('Applied broker-reported contract specification override from provenance metadata.');
   }
   if (duplicatesRemoved > 0) warnings.push(`Removed ${duplicatesRemoved} duplicate ticks.`);
   if (invertedSpreadSkipped > 0) warnings.push(`Skipped ${invertedSpreadSkipped} inverted quotes (ask < bid).`);
@@ -468,6 +489,8 @@ export function parseBrokerTickCsv(
       lastTimestampMs: rawTicks[rawTicks.length - 1].timestampMs,
       activeTradingDays,
       spanDays,
+      distinctMonthsCount,
+      monthsWithData,
       duplicatesRemoved,
       invalidQuotesSkipped,
       invertedSpreadSkipped,

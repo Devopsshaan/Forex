@@ -1,20 +1,19 @@
-# FOREX EMPIRE 3.3 — Genuine Broker Tick Validation Status
+# FOREX EMPIRE 3.4 — Genuine Broker Tick Validation Status
 
-**Generated:** 2026-12-21T17:33:30.095Z
-**Status:** **BLOCKED — NO GENUINE BROKER BID/ASK TICK DATA LOADED**
+**Generated:** 2026-12-21T17:41:55.878Z
+**Status:** **BLOCKED — NO ELIGIBLE GENUINE BROKER BID/ASK TICK DATA**
+**Real-Money Execution Enabled:** `false`
 **Imported Tick Datasets in SQLite:** 0
-**Eligible Execution-Grade Spot Datasets (≥250 active days):** 0
+**Eligible Execution-Grade Spot Datasets (≥250 days, ≥12 months, ≥500k ticks):** 0
+
+See `reports/BROKER-DATA-QUALITY-3.4.md` for full coverage, gate thresholds, and the Windows MT5 demo exporter workflow.
 
 ## Required Action Before Execution-Grade 36-Strategy Rerun
-No synthetic or Yahoo OHLC fallback was substituted. Export genuine broker bid/ask tick CSV/TSV files (MetaTrader 5 History Center or Dukascopy JForex/CSV) covering **≥12 months**, then import and rerun:
+No synthetic or Yahoo OHLC fallback was substituted. Export genuine broker bid/ask tick files using the read-only Windows MT5 exporter (or MT5 GUI / Dukascopy CSV), import them, and rerun:
 
 ```bash
-npx tsx scripts/import-dukascopy-or-mt5.ts --file ./XAUUSD_ticks.csv --symbol XAUUSD.m --broker "YourBroker" --tf M1
-npx tsx scripts/import-dukascopy-or-mt5.ts --file ./EURUSD_ticks.csv --symbol EURUSD --broker "YourBroker" --tf M1
-npx tsx scripts/import-dukascopy-or-mt5.ts --file ./GBPUSD_ticks.csv --symbol GBPUSD --broker "YourBroker" --tf M1
-npx tsx scripts/import-dukascopy-or-mt5.ts --file ./USDJPY_ticks.csv --symbol USDJPY --broker "YourBroker" --tf M1
-
-# After importing genuine ticks, run the exact 36-strategy tick-derived validation:
+npx tsx scripts/import-dukascopy-or-mt5.ts --file ./mt5_exports/XAUUSD_mt5_ticks.tsv --symbol XAUUSD --meta ./mt5_exports/XAUUSD_provenance.json --tf M5
+npx tsx scripts/import-dukascopy-or-mt5.ts --file ./mt5_exports/EURUSD_mt5_ticks.tsv --symbol EURUSD --meta ./mt5_exports/EURUSD_provenance.json --tf M5
 npx tsx scripts/run-broker-tick-validation.ts
 ```
 

@@ -12,7 +12,7 @@ function readFileSafe(relPath: string): string | null {
   return fs.readFileSync(full, 'utf8');
 }
 
-const DENY_EXTENSIONS = new Set(['.sqlite', '.sqlite-wal', '.sqlite-shm', '.db', '.db-wal', '.db-shm', '.bak', '.pem', '.key', '.p12', '.zip', '.log']);
+const DENY_EXTENSIONS = new Set(['.sqlite', '.sqlite-wal', '.sqlite-shm', '.db', '.db-wal', '.db-shm', '.bak', '.pem', '.key', '.p12', '.zip', '.log', '.pyc']);
 
 function isSensitiveFilename(name: string): boolean {
   const lower = name.toLowerCase();
@@ -44,13 +44,14 @@ export async function buildProjectZipBuffer(latestAudit?: AuditReport | null): P
   const zip = new JSZip();
   const root = zip.folder('FOREX-EMPIRE')!;
 
-  const ignore = new Set(['node_modules', 'dist', '.git', '.venv', '__pycache__', 'data', 'backups']);
+  const ignore = new Set(['node_modules', 'dist', '.git', '.venv', '__pycache__', 'data', 'backups', 'mt5_exports']);
 
   // Include working TypeScript/React terminal source
   addDirRecursively(zip, root, 'src', ignore);
   addDirRecursively(zip, root, 'server', ignore);
   addDirRecursively(zip, root, 'tests', ignore);
   addDirRecursively(zip, root, 'scripts', ignore);
+  addDirRecursively(zip, root, 'tools', ignore);
   addDirRecursively(zip, root, 'reports', ignore);
 
   for (const f of ['.gitignore', 'package.json', 'tsconfig.json', 'vite.config.ts', 'index.html', 'metadata.json', '.env.example', 'server.ts']) {

@@ -757,5 +757,50 @@ test('Scalping engine deducts swap and maintains exact trade-sum equity reconcil
   assert.ok(res.maxEquityDrawdownPct >= 0);
 });
 
+// ── FOREX EMPIRE 3.4 MT5 Exporter Format & Contract Override Tests ───────
+test('MT5 exporter TSV format applies contractSpecOverride, tracks distinct UTC months & keeps deterministic SHA-256', () => {
+  const lines = [
+    '<DATE>\t<TIME>\t<BID>\t<ASK>\t<LAST>\t<VOLUME>',
+    '2025.11.03\t08:00:01.250\t2735.10\t2735.30\t0.00\t1',
+    '2025.11.03\t08:00:02.500\t2735.15\t2735.45\t0.00\t2',
+    '2025.11.03\t08:00:02.500\t2735.15\t2735.45\t0.00\t2', // duplicate
+    '2025.11.03\t08:00:03.000\t2735.50\t2735.20\t0.00\t1', // inverted ask < bid
+    '2025.12.01\t09:15:00.125\t2740.00\t2740.25\t0.00\t3',
+    '2025.12.01\t09:15:01.125\t2740.10\t2740.40\t0.00\t1',
+    '2025.12.02\t10:00:00.000\t2741.00\t2741.20\t0.00\t1',
+    '2025.12.02\t10:00:01.000\t2741.05\t2741.35\t0.00\t1',
+    '2025.12.03\t11:00:00.000\t2742.00\t2742.20\t0.00\t2',
+    '2025.12.03\t11:00:01.000\t2742.10\t2742.50\t0.00\t2',
+    '2025.12.04\t12:00:00.000\t2743.00\t2743.30\t0.00\t1',
+    '2025.12.04\t12:00:01.000\t2743.05\t2743.25\t0.00\t1',
+  ];
+  const override = {
+    contractSize: 100,
+    digits: 2,
+    tickSize: 0.01,
+    minLot: 0.01,
+    lotStep: 0.01,
+    maxLot: 20,
+    defaultLeverage: 100,
+  };
+  const a = parseBrokerTickCsv(lines.join('\n'), 'XAUUSD.m', 'DemoBroker', 'MT5_TICK_CSV', override);
+  const b = parseBrokerTickCsv(lines.join('\n'), 'XAUUSD.m', 'DemoBroker', 'MT5_TICK_CSV', override);
+  assert.equal(a.report.sha256, b.report.sha256);
+  assert.equal(a.report.canonicalSymbol, 'XAUUSD');
+  assert.equal(a.report.instrumentType, 'SPOT_METAL');
+  assert.equal(a.report.duplicatesRemoved, 1);
+  assert.equal(a.report.invertedSpreadSkipped, 1);
+  assert.equal(a.report.tickCount, 10);
+  assert.equal(a.report.contractSpec.maxLot, 20);
+  assert.equal(a.report.contractSpec.defaultLeverage, 100);
+  assert.equal(a.report.distinctMonthsCount, 2);
+  assert.deepEqual(a.report.monthsWithData, ['2025-11', '2025-12']);
+  assert.equal(a.report.activeTradingDays, 5);
+  assert.equal(a.report.validationGrade, 'SHORT_WINDOW_TICK');
+  assert.equal(a.ticks[0].timestampMs, Date.parse('2025-11-03T08:00:01.250Z'));
+  assert.ok(a.report.spreadMinPips === 2 && a.report.spreadMaxPips === 4);
+  assert.ok(a.report.warnings.some((w) => /override/i.test(w)));
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);
