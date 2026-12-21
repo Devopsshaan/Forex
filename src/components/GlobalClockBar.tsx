@@ -78,7 +78,7 @@ export function GlobalClockBar({
       : 'text-red-300 border-red-400/40 bg-red-500/15';
 
   return (
-    <div className="relative z-20 shrink-0 border-b border-[#2a2e39] bg-gradient-to-b from-[#1d2333] via-[#151a27] to-[#111520] px-3 py-1.5 shadow-[0_6px_18px_-8px_rgba(0,0,0,0.85)]">
+    <div className="relative z-20 shrink-0 border-b border-[#1f293d] bg-gradient-to-b from-[#131b2c] via-[#0e1422] to-[#0b101b] px-3 py-1.5 shadow-[0_8px_22px_-10px_rgba(0,0,0,0.9)] backdrop-blur-md">
       <div className="flex flex-wrap items-center justify-between gap-2">
         {/* Left: Local Auto-Detected Clock + UTC Reference */}
         <div className="flex flex-wrap items-center gap-2">

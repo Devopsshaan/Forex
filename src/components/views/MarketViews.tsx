@@ -15,6 +15,7 @@ import {
 import { CandlestickChart } from '../CandlestickChart.tsx';
 import { PressureSeriesChart } from '../Charts.tsx';
 import { BrokerTickPanel } from '../BrokerTickPanel.tsx';
+import type { PriceFlashDirection } from '../LiveTickerTape.tsx';
 
 interface MarketViewProps {
   overview: OverviewResponse | null;
@@ -30,6 +31,7 @@ interface MarketViewProps {
   onNavigate: (view: string) => void;
   userTimeZone?: string;
   use24h?: boolean;
+  priceFlashes?: Record<string, { dir: PriceFlashDirection; seq: number }>;
 }
 
 export function OverviewView({
@@ -43,33 +45,52 @@ export function OverviewView({
   onNavigate,
   userTimeZone,
   use24h,
+  priceFlashes = {},
 }: MarketViewProps) {
   if (!overview) {
-    return <div className="p-6 text-sm text-slate-400">Loading terminal overview...</div>;
+    return (
+      <div className="space-y-5">
+        <div className="fe-skeleton h-14 w-full rounded-lg" />
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="fe-skeleton h-24 rounded-lg" />
+          <div className="fe-skeleton h-24 rounded-lg" />
+          <div className="fe-skeleton h-24 rounded-lg" />
+          <div className="fe-skeleton h-24 rounded-lg" />
+        </div>
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+          <div className="fe-skeleton h-[380px] rounded-lg xl:col-span-8" />
+          <div className="fe-skeleton h-[380px] rounded-lg xl:col-span-4" />
+        </div>
+      </div>
+    );
   }
   const activeRow = overview.watchlist.find((w) => w.instrument.symbol === symbol) ?? overview.watchlist[0];
   const digits = activeRow?.instrument.digits ?? 5;
   const openSessions = overview.sessions.filter((s) => s.isOpen).map((s) => s.name);
+  const activeFlash = priceFlashes[symbol];
+  const activeFlashClass =
+    activeFlash?.dir === 'up' ? 'fe-flash-up' : activeFlash?.dir === 'down' ? 'fe-flash-down' : '';
+  const activeChg = activeRow?.changePct ?? null;
 
   return (
-    <div className="space-y-5">
+    <div className="fe-stagger space-y-5">
       {/* Data provenance notice */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border border-[#2a2e39] bg-[#1e222d] px-4 py-3 text-xs">
+      <div className="fe-panel flex flex-wrap items-center justify-between gap-3 rounded-lg px-4 py-3 text-xs">
         <div className="space-y-0.5">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className={`font-mono font-semibold ${statusColorClass(overview.overallStatus)}`}>
               {overview.overallStatus}
             </span>
             <span className="text-slate-600">·</span>
-            <span className="text-slate-300">{overview.statusExplanation}</span>
+            <span className="text-slate-200">{overview.statusExplanation}</span>
           </div>
-          <div className="text-slate-500">
+          <div className="text-slate-400">
             Real prices via Yahoo Finance (FX =X spot pairs &amp; COMEX GC=F futures proxy for XAUUSD). Bid/ask spreads &amp; OTC FX volume are not published by chart APIs. Paper trading only — no live broker orders.
           </div>
         </div>
         <button
           onClick={() => onNavigate('market_data')}
-          className="shrink-0 whitespace-nowrap border border-[#363a45] bg-[#242936] px-3 py-1.5 text-xs font-medium text-cyan-300 transition-colors hover:border-cyan-500/50 hover:text-cyan-200"
+          className="shrink-0 whitespace-nowrap rounded-md border border-cyan-500/40 bg-cyan-500/12 px-3 py-1.5 text-xs font-semibold text-cyan-200 transition-all hover:border-cyan-400/70 hover:bg-cyan-500/20"
         >
           Import Broker CSV
         </button>
@@ -77,123 +98,176 @@ export function OverviewView({
 
       <LiveKillZoneStrip onNavigate={onNavigate} userTimeZone={userTimeZone} use24h={use24h} />
 
-      {/* Top KPI summary row */}
-      <div className="grid grid-cols-2 gap-px border border-[#2a2e39] bg-[#2a2e39] lg:grid-cols-4">
-        <div className="bg-[#1e222d] px-4 py-3.5">
-          <div className="text-xs text-slate-400">Active Instrument</div>
-          <div className="mt-1 flex items-baseline gap-2 font-mono tabular-nums">
-            <span className="text-lg font-semibold text-slate-100">{symbol}</span>
-            <span className="text-xs text-slate-400">{timeframe}</span>
+      {/* Top Elevated Animated KPI Strip */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div
+          key={`kpi-px-${symbol}-${activeFlash?.seq ?? 0}`}
+          className={`fe-kpi-card rounded-lg px-4 py-3.5 ${activeFlashClass}`}
+        >
+          <div className="flex items-center justify-between text-[11px] font-medium text-slate-400">
+            <span>Active Instrument</span>
+            <span className="font-mono text-[10px] text-slate-500">{timeframe}</span>
           </div>
-          <div className="mt-1 font-mono text-xs tabular-nums text-slate-500">
-            {activeRow?.lastClose !== null ? activeRow?.lastClose.toFixed(digits) : '—'} · Spread {activeRow?.spreadPips ?? '—'}p
+          <div className="mt-1.5 flex items-baseline justify-between gap-2 font-mono tabular-nums">
+            <span className="text-xl font-bold tracking-tight text-white">
+              {activeRow?.lastClose !== null ? activeRow?.lastClose.toFixed(digits) : '—'}
+            </span>
+            {activeChg !== null && (
+              <span
+                className={`text-xs font-semibold ${
+                  activeChg >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                }`}
+              >
+                {activeChg >= 0 ? '+' : ''}
+                {activeChg.toFixed(2)}%
+              </span>
+            )}
+          </div>
+          <div className="mt-1 flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-slate-400">
+            <span className="font-semibold text-cyan-300">{symbol}</span>
+            <span className="text-slate-600">·</span>
+            <span>Spread {activeRow?.spreadPips ?? '—'}p</span>
           </div>
         </div>
-        <div className="bg-[#1e222d] px-4 py-3.5">
-          <div className="text-xs text-slate-400">Paper Equity (Isolated)</div>
-          <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-slate-100">
+
+        <div className="fe-kpi-card rounded-lg px-4 py-3.5">
+          <div className="text-[11px] font-medium text-slate-400">Paper Equity (Isolated)</div>
+          <div className="mt-1.5 font-mono text-xl font-bold tracking-tight tabular-nums text-white">
             ${overview.paperEquity.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
-          <div className="mt-1 text-xs text-slate-500">
+          <div className="mt-1 text-[11px] text-slate-400">
             {overview.paperPositionsCount} open paper position{overview.paperPositionsCount === 1 ? '' : 's'}
           </div>
         </div>
-        <div className="bg-[#1e222d] px-4 py-3.5">
-          <div className="text-xs text-slate-400">Open FX Sessions (UTC)</div>
-          <div className="mt-1 text-lg font-semibold text-slate-100">
+
+        <div className="fe-kpi-card rounded-lg px-4 py-3.5">
+          <div className="flex items-center justify-between text-[11px] font-medium text-slate-400">
+            <span>Open FX Sessions</span>
+            {openSessions.length > 0 && (
+              <span className="relative flex h-2 w-2">
+                <span className="fe-beacon-ring bg-emerald-400" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+              </span>
+            )}
+          </div>
+          <div className="mt-1.5 truncate text-lg font-bold text-white">
             {openSessions.length > 0 ? openSessions.join(' / ') : 'Off-Hours'}
           </div>
-          <div className="mt-1 font-mono text-xs tabular-nums text-slate-500">
+          <div className="mt-1 font-mono text-[11px] tabular-nums text-slate-400">
             UTC {overview.serverTimeUtc.slice(11, 16)}
           </div>
         </div>
-        <div className="bg-[#1e222d] px-4 py-3.5">
-          <div className="text-xs text-slate-400">Risk Shutdown Switch</div>
-          <div className={`mt-1 text-lg font-semibold ${overview.riskEmergencyShutdown ? 'text-red-400' : 'text-emerald-400'}`}>
+
+        <div className="fe-kpi-card rounded-lg px-4 py-3.5">
+          <div className="text-[11px] font-medium text-slate-400">Risk Shutdown Switch</div>
+          <div
+            className={`mt-1.5 text-lg font-bold tracking-tight ${
+              overview.riskEmergencyShutdown ? 'text-rose-400' : 'text-emerald-400'
+            }`}
+          >
             {overview.riskEmergencyShutdown ? 'LOCKED / HALTED' : 'ARMED'}
           </div>
-          <div className="mt-1 text-xs text-slate-500">Anti-martingale invariant locked</div>
+          <div className="mt-1 text-[11px] text-slate-400">Anti-martingale invariant locked</div>
         </div>
       </div>
 
-      {/* Main split: Chart + Watchlist */}
+      {/* Main split: Live Chart + Interactive Watchlist */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        <div className="border border-[#2a2e39] bg-[#1e222d] xl:col-span-8">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2a2e39] px-4 py-2.5">
+        <div className="fe-panel overflow-hidden rounded-lg xl:col-span-8">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#20293d] px-4 py-2.5">
             <div className="flex items-center gap-2 text-xs">
-              <span className="font-semibold text-slate-100">
+              <span className="font-bold text-white">
                 {symbol} {timeframe}
               </span>
               <span className="text-slate-600">·</span>
-              <span className={`font-mono ${statusColorClass(marketMeta?.status ?? 'DISCONNECTED')}`}>
+              <span className={`font-mono font-medium ${statusColorClass(marketMeta?.status ?? 'DISCONNECTED')}`}>
                 {marketMeta?.isSynthetic ? 'SIMULATED / SYNTHETIC FIXTURE' : marketMeta?.status ?? 'DISCONNECTED'}
               </span>
               <span className="text-slate-600">·</span>
-              <span className="font-mono text-slate-500">{marketMeta?.rowCount ?? 0} bars</span>
+              <span className="font-mono text-slate-400">{marketMeta?.rowCount ?? 0} bars</span>
             </div>
             <button
               onClick={() => onNavigate('predictions')}
-              className="whitespace-nowrap text-xs font-medium text-cyan-400 hover:text-cyan-300"
+              className="whitespace-nowrap rounded px-2.5 py-1 text-xs font-semibold text-cyan-300 transition-colors hover:bg-cyan-500/15 hover:text-cyan-200"
             >
               Run Neural Forecast →
             </button>
           </div>
-          <div className="p-2">
-            <CandlestickChart bars={marketBars} digits={digits} height={330} />
+          <div className="p-2.5">
+            <CandlestickChart bars={marketBars} digits={digits} height={350} />
           </div>
         </div>
 
-        <div className="border border-[#2a2e39] bg-[#1e222d] xl:col-span-4">
-          <div className="flex items-center justify-between border-b border-[#2a2e39] px-4 py-2.5">
-            <h2 className="text-xs font-semibold text-slate-200">Forex &amp; Gold Watchlist</h2>
-            <span className="font-mono text-[11px] text-slate-500">H1 Snapshot</span>
+        <div className="fe-panel overflow-hidden rounded-lg xl:col-span-4">
+          <div className="flex items-center justify-between border-b border-[#20293d] px-4 py-2.5">
+            <h2 className="text-xs font-semibold text-slate-100">Forex &amp; Gold Watchlist</h2>
+            <span className="font-mono text-[10px] text-slate-400">H1 Snapshot</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#2a2e39] text-[11px] text-slate-500">
+              <thead className="border-b border-[#20293d] text-[10px] uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="px-3 py-2 font-medium">Symbol</th>
-                  <th className="px-3 py-2 text-right font-medium">Last</th>
-                  <th className="px-3 py-2 text-right font-medium">24b %</th>
-                  <th className="px-3 py-2 text-right font-medium">Net Press.</th>
+                  <th className="px-3 py-2 font-semibold">Symbol</th>
+                  <th className="px-3 py-2 text-right font-semibold">Last</th>
+                  <th className="px-3 py-2 text-right font-semibold">24b %</th>
+                  <th className="px-3 py-2 text-right font-semibold">Pressure</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#222631]">
+              <tbody className="divide-y divide-[#1a2233]">
                 {overview.watchlist.map((row) => {
-                  const active = row.instrument.symbol === symbol;
+                  const sym = row.instrument.symbol;
+                  const active = sym === symbol;
+                  const flash = priceFlashes[sym];
+                  const flashClass =
+                    flash?.dir === 'up' ? 'fe-flash-up' : flash?.dir === 'down' ? 'fe-flash-down' : '';
+                  const barPct = Math.min(100, Math.abs(row.netPressure));
                   return (
                     <tr
-                      key={row.instrument.symbol}
-                      onClick={() => onSelectSymbol(row.instrument.symbol)}
-                      className={`cursor-pointer transition-colors ${active ? 'bg-[#2962ff1f]' : 'hover:bg-[#242936]'}`}
+                      key={`${sym}-${flash?.seq ?? 0}`}
+                      onClick={() => onSelectSymbol(sym)}
+                      className={`cursor-pointer transition-colors ${
+                        active ? 'bg-cyan-500/12' : 'hover:bg-white/[0.03]'
+                      } ${flashClass}`}
                     >
                       <td className="px-3 py-2.5">
-                        <div className="font-mono font-semibold text-slate-100">{row.instrument.symbol}</div>
+                        <div className={`font-mono font-semibold ${active ? 'text-cyan-200' : 'text-slate-100'}`}>
+                          {sym}
+                        </div>
                         <div className={`text-[10px] ${statusColorClass(row.status)}`}>
                           {row.isSynthetic ? 'SYNTH' : row.status}
                         </div>
                       </td>
-                      <td className="px-3 py-2.5 text-right font-mono tabular-nums text-slate-200">
+                      <td className="px-3 py-2.5 text-right font-mono font-medium tabular-nums text-slate-100">
                         {row.lastClose !== null ? row.lastClose.toFixed(row.instrument.digits) : '—'}
                       </td>
                       <td
-                        className={`px-3 py-2.5 text-right font-mono tabular-nums ${
+                        className={`px-3 py-2.5 text-right font-mono font-semibold tabular-nums ${
                           row.changePct === null
                             ? 'text-slate-500'
                             : row.changePct >= 0
                             ? 'text-emerald-400'
-                            : 'text-red-400'
+                            : 'text-rose-400'
                         }`}
                       >
                         {row.changePct !== null ? `${row.changePct >= 0 ? '+' : ''}${row.changePct.toFixed(2)}%` : '—'}
                       </td>
-                      <td
-                        className={`px-3 py-2.5 text-right font-mono tabular-nums ${
-                          row.netPressure >= 0 ? 'text-emerald-400' : 'text-red-400'
-                        }`}
-                      >
-                        {row.netPressure >= 0 ? '+' : ''}
-                        {row.netPressure.toFixed(1)}
+                      <td className="px-3 py-2.5 text-right">
+                        <div
+                          className={`font-mono text-[11px] font-semibold tabular-nums ${
+                            row.netPressure >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {row.netPressure >= 0 ? '+' : ''}
+                          {row.netPressure.toFixed(1)}
+                        </div>
+                        <div className="ml-auto mt-1 h-1 w-12 overflow-hidden rounded-full bg-slate-800" aria-hidden="true">
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${
+                              row.netPressure >= 0 ? 'bg-emerald-400' : 'bg-rose-400'
+                            }`}
+                            style={{ width: `${Math.max(8, barPct)}%` }}
+                          />
+                        </div>
                       </td>
                     </tr>
                   );
@@ -204,24 +278,37 @@ export function OverviewView({
         </div>
       </div>
 
-      {/* Pressure preview */}
+      {/* Animated Pressure Tug-of-War Meter + Series Chart */}
       {pressure && (
-        <div className="border border-[#2a2e39] bg-[#1e222d] p-4">
+        <div className="fe-panel rounded-lg p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-semibold text-slate-100">Net Buying / Selling Pressure Proxy ({symbol})</h2>
-              <p className="text-xs text-slate-500">{pressure.dataSourceLabel}</p>
+              <h2 className="text-sm font-semibold text-white">Net Buying / Selling Pressure Proxy ({symbol})</h2>
+              <p className="text-xs text-slate-400">{pressure.dataSourceLabel}</p>
             </div>
-            <div className="flex items-center gap-4 font-mono text-xs tabular-nums">
+            <div className="flex items-center gap-4 font-mono text-xs font-semibold tabular-nums">
               <span className="text-emerald-400">Buy {pressure.estimatedBuyingPressure.toFixed(1)}%</span>
-              <span className="text-red-400">Sell {pressure.estimatedSellingPressure.toFixed(1)}%</span>
-              <span className={pressure.netPressure >= 0 ? 'text-emerald-400' : 'text-red-400'}>
+              <span className="text-rose-400">Sell {pressure.estimatedSellingPressure.toFixed(1)}%</span>
+              <span className={pressure.netPressure >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
                 Net {pressure.netPressure >= 0 ? '+' : ''}
                 {pressure.netPressure.toFixed(1)}
               </span>
             </div>
           </div>
-          <PressureSeriesChart series={pressure.series} height={190} />
+
+          {/* Dual animated pressure balance bar */}
+          <div className="mb-4 flex h-2.5 w-full overflow-hidden rounded-full bg-slate-900/90 shadow-inner">
+            <div
+              className="fe-gauge-active h-full bg-gradient-to-r from-emerald-600 to-emerald-400 transition-all duration-700 ease-out"
+              style={{ width: `${Math.max(0, Math.min(100, pressure.estimatedBuyingPressure))}%` }}
+            />
+            <div
+              className="fe-gauge-active h-full bg-gradient-to-r from-rose-500 to-rose-400 transition-all duration-700 ease-out"
+              style={{ width: `${Math.max(0, Math.min(100, pressure.estimatedSellingPressure))}%` }}
+            />
+          </div>
+
+          <PressureSeriesChart series={pressure.series} height={195} />
         </div>
       )}
     </div>
@@ -2134,23 +2221,31 @@ export function HeatmapView({
   onSelectSymbol,
   onNavigate,
 }: Pick<MarketViewProps, 'overview' | 'onSelectSymbol' | 'onNavigate'>) {
-  if (!overview) return <div className="p-6 text-sm text-slate-400">Loading heatmap...</div>;
+  if (!overview) {
+    return (
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {Array.from({ length: 8 }).map((_, i) => (
+          <div key={i} className="fe-skeleton h-28 rounded-lg" />
+        ))}
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-4">
+    <div className="fe-stagger space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-sm font-semibold text-slate-100">Market Pressure &amp; 24-Bar Return Heatmap</h2>
-          <p className="text-xs text-slate-500">Cell intensity maps actual calculated net pressure proxy (-100 to +100). Click any instrument to focus.</p>
+          <h2 className="text-sm font-semibold text-white">Market Pressure &amp; 24-Bar Return Heatmap</h2>
+          <p className="text-xs text-slate-400">Cell intensity maps actual calculated net pressure proxy (-100 to +100). Click any instrument to focus.</p>
         </div>
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {overview.watchlist.map((row) => {
           const strength = Math.min(1, Math.abs(row.netPressure) / 60);
-          const bg =
-            row.netPressure >= 0
-              ? `rgba(16, 185, 129, ${(0.08 + strength * 0.28).toFixed(2)})`
-              : `rgba(239, 68, 68, ${(0.08 + strength * 0.28).toFixed(2)})`;
+          const pos = row.netPressure >= 0;
+          const bg = pos
+            ? `linear-gradient(155deg, rgba(16, 185, 129, ${(0.12 + strength * 0.28).toFixed(2)}), rgba(12, 18, 28, 0.94))`
+            : `linear-gradient(155deg, rgba(244, 63, 94, ${(0.12 + strength * 0.28).toFixed(2)}), rgba(12, 18, 28, 0.94))`;
           return (
             <button
               key={row.instrument.symbol}
@@ -2158,24 +2253,32 @@ export function HeatmapView({
                 onSelectSymbol(row.instrument.symbol);
                 onNavigate('overview');
               }}
-              style={{ backgroundColor: bg }}
-              className="border border-[#2a2e39] p-4 text-left transition-colors hover:border-cyan-400/60"
+              style={{ background: bg }}
+              className="fe-panel-interactive rounded-lg border border-white/10 p-4 text-left shadow-lg"
             >
               <div className="flex items-baseline justify-between">
-                <span className="font-mono text-sm font-semibold text-slate-100">{row.instrument.symbol}</span>
-                <span className="font-mono text-[10px] text-slate-400">
+                <span className="font-mono text-sm font-bold text-white">{row.instrument.symbol}</span>
+                <span className="font-mono text-[10px] text-slate-300">
                   {row.isSynthetic ? 'SYNTH' : row.status}
                 </span>
               </div>
-              <div className="mt-3 font-mono text-lg font-semibold tabular-nums text-slate-100">
+              <div className="mt-3 font-mono text-xl font-bold tabular-nums text-white">
                 {row.lastClose !== null ? row.lastClose.toFixed(row.instrument.digits) : '—'}
               </div>
-              <div className="mt-1 flex items-center justify-between font-mono text-[11px] tabular-nums">
-                <span className={row.netPressure >= 0 ? 'text-emerald-300' : 'text-red-300'}>
-                  Press {row.netPressure >= 0 ? '+' : ''}
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-black/35">
+                <div
+                  className={`fe-gauge-active h-full rounded-full transition-all duration-700 ${
+                    pos ? 'bg-emerald-400' : 'bg-rose-400'
+                  }`}
+                  style={{ width: `${Math.max(10, Math.min(100, Math.abs(row.netPressure)))}%` }}
+                />
+              </div>
+              <div className="mt-2 flex items-center justify-between font-mono text-[11px] font-semibold tabular-nums">
+                <span className={pos ? 'text-emerald-300' : 'text-rose-300'}>
+                  Press {pos ? '+' : ''}
                   {row.netPressure.toFixed(1)}
                 </span>
-                <span className="text-slate-300">
+                <span className={row.changePct !== null && row.changePct >= 0 ? 'text-emerald-200' : 'text-rose-200'}>
                   {row.changePct !== null ? `${row.changePct >= 0 ? '+' : ''}${row.changePct.toFixed(2)}%` : '—'}
                 </span>
               </div>

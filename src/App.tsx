@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -15,6 +15,8 @@ import {
   LineChart,
   List,
   Menu,
+  Pause,
+  Radio,
   RefreshCw,
   Settings,
   ShieldCheck,
@@ -32,6 +34,7 @@ import type {
 import { api, statusColorClass, type OverviewResponse } from './lib/api.ts';
 import { detectSystemTimeZone, isValidIanaTimeZone } from './shared/marketClock.ts';
 import { GlobalClockBar } from './components/GlobalClockBar.tsx';
+import { LiveTickerTape, type PriceFlashDirection } from './components/LiveTickerTape.tsx';
 import {
   HeatmapView,
   MarketDataView,
@@ -136,6 +139,17 @@ export default function App() {
   const [syncBusy, setSyncBusy] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
+  // Genuine auto-polling live feed state (zero fabricated ticks)
+  const [liveAutoEnabled, setLiveAutoEnabled] = useState<boolean>(true);
+  const [pollIntervalSec, setPollIntervalSec] = useState<number>(30);
+  const [secondsToNextPoll, setSecondsToNextPoll] = useState<number>(30);
+  const [isPolling, setIsPolling] = useState<boolean>(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
+  const [priceFlashes, setPriceFlashes] = useState<Record<string, { dir: PriceFlashDirection; seq: number }>>({});
+  const prevPricesRef = useRef<Record<string, number>>({});
+  const flashSeqRef = useRef<number>(0);
+  const pollInFlightRef = useRef<boolean>(false);
+
   // Global OS/browser IANA timezone state (NEVER hardcoded to any country)
   const [now, setNow] = useState<Date>(() => new Date());
   const [systemTimeZone, setSystemTimeZone] = useState<string>(() => detectSystemTimeZone());
@@ -210,16 +224,40 @@ export default function App() {
     };
   }, []);
 
+  const applyOverviewWithFlash = useCallback((ov: OverviewResponse) => {
+    const nextFlashes: Record<string, { dir: PriceFlashDirection; seq: number }> = {};
+    let changed = false;
+    for (const row of ov.watchlist) {
+      if (row.lastClose === null) continue;
+      const sym = row.instrument.symbol;
+      const prev = prevPricesRef.current[sym];
+      if (typeof prev === 'number' && prev !== row.lastClose) {
+        flashSeqRef.current += 1;
+        nextFlashes[sym] = {
+          dir: row.lastClose > prev ? 'up' : 'down',
+          seq: flashSeqRef.current,
+        };
+        changed = true;
+      }
+      prevPricesRef.current[sym] = row.lastClose;
+    }
+    if (changed) {
+      setPriceFlashes((cur) => ({ ...cur, ...nextFlashes }));
+    }
+    setOverview(ov);
+    setLastSyncedAt(new Date());
+  }, []);
+
   const loadCore = useCallback(async () => {
     try {
       setGlobalError(null);
       const [ov, ds] = await Promise.all([api.getOverview(), api.getDatasets()]);
-      setOverview(ov);
+      applyOverviewWithFlash(ov);
       setDatasets(ds);
     } catch (err) {
       setGlobalError(err instanceof Error ? err.message : 'Unable to reach terminal backend');
     }
-  }, []);
+  }, [applyOverviewWithFlash]);
 
   const loadMarket = useCallback(async (sym: string, tf: Timeframe) => {
     try {
@@ -244,6 +282,7 @@ export default function App() {
       await api.syncAllMarketData();
       await loadCore();
       await loadMarket(symbol, timeframe);
+      setSecondsToNextPoll(pollIntervalSec);
     } catch (err) {
       setGlobalError(err instanceof Error ? err.message : 'Real market feed sync failed');
     } finally {
@@ -259,6 +298,50 @@ export default function App() {
     loadMarket(symbol, timeframe);
     setPrediction(null);
   }, [symbol, timeframe, loadMarket]);
+
+  // Genuine auto-polling loop: fetches real Yahoo Finance updates for active chart + overview
+  const runAutoPoll = useCallback(async () => {
+    if (pollInFlightRef.current) return;
+    pollInFlightRef.current = true;
+    setIsPolling(true);
+    try {
+      // Quietly refresh active symbol from real upstream feed when available
+      await api.syncMarketData(symbol, timeframe).catch(() => null);
+      const [ov, ds, mkt] = await Promise.all([
+        api.getOverview(),
+        api.getDatasets(),
+        api.getMarketData(symbol, timeframe, 300).catch(() => null),
+      ]);
+      applyOverviewWithFlash(ov);
+      setDatasets(ds);
+      if (mkt) {
+        setMarketBars(mkt.bars);
+        setMarketMeta(mkt.dataset);
+        setPressure(mkt.pressure);
+      }
+    } catch {
+      // Silent retry on next interval so existing UI stays responsive
+    } finally {
+      pollInFlightRef.current = false;
+      setIsPolling(false);
+      setSecondsToNextPoll(pollIntervalSec);
+    }
+  }, [symbol, timeframe, pollIntervalSec, applyOverviewWithFlash]);
+
+  useEffect(() => {
+    if (!liveAutoEnabled) return;
+    setSecondsToNextPoll(pollIntervalSec);
+    const id = window.setInterval(() => {
+      setSecondsToNextPoll((prev) => {
+        if (prev <= 1) {
+          void runAutoPoll();
+          return pollIntervalSec;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [liveAutoEnabled, pollIntervalSec, runAutoPoll]);
 
   const handleRunPrediction = async () => {
     setPredictionBusy(true);
@@ -312,6 +395,7 @@ export default function App() {
             onNavigate={handleNavigate}
             userTimeZone={userTimeZone}
             use24h={use24h}
+            priceFlashes={priceFlashes}
           />
         );
       case 'watchlist':
@@ -419,8 +503,12 @@ export default function App() {
     overview?.watchlist.find((w) => w.instrument.symbol === symbol)?.instrument.assetClass ??
     (symbol === 'XAUUSD' ? 'METAL' : 'FOREX');
 
+  const lastSyncedLabel = lastSyncedAt
+    ? lastSyncedAt.toLocaleTimeString([], { hour12: !use24h, hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    : '—';
+
   return (
-    <div className="flex h-screen w-full flex-col overflow-hidden bg-[#131722] text-[#e6edf7]">
+    <div className="fe-terminal-bg flex h-screen w-full flex-col overflow-hidden text-[#e6ecf5]">
       {/* Global Market Clock Bar mounted ABOVE navigation & workspace */}
       <GlobalClockBar
         now={now}
@@ -436,25 +524,37 @@ export default function App() {
         onOpenSessions={() => handleNavigate('sessions')}
       />
 
+      {/* Seamless Live Scrolling Market Tape (100% real watchlist quotes) */}
+      <LiveTickerTape
+        rows={overview?.watchlist ?? []}
+        activeSymbol={symbol}
+        priceFlashes={priceFlashes}
+        onSelectSymbol={setSymbol}
+        liveAutoEnabled={liveAutoEnabled}
+        secondsToNextPoll={secondsToNextPoll}
+        lastSyncedLabel={lastSyncedLabel}
+        isPolling={isPolling}
+      />
+
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
       {/* Mobile sidebar backdrop */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-30 bg-black/70 lg:hidden"
+          className="fixed inset-0 z-30 bg-black/75 backdrop-blur-xs lg:hidden"
           onClick={() => setMobileMenuOpen(false)}
         />
       )}
 
       {/* Institutional Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-[240px] shrink-0 flex-col border-r border-[#2a2e39] bg-[#171b26] transition-transform duration-150 lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-[244px] shrink-0 flex-col border-r border-[#1f293d] bg-[#0e131e]/95 backdrop-blur-md transition-transform duration-200 lg:static lg:translate-x-0 ${
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="flex h-12 shrink-0 items-center justify-between border-b border-[#2a2e39] px-4">
+        <div className="flex h-12 shrink-0 items-center justify-between border-b border-[#1f293d] px-4">
           <button
             onClick={() => handleNavigate('overview')}
-            className="whitespace-nowrap text-sm font-bold tracking-wide text-slate-100"
+            className="whitespace-nowrap bg-gradient-to-r from-white via-slate-100 to-cyan-200 bg-clip-text text-sm font-extrabold tracking-tight text-transparent transition-opacity hover:opacity-85"
           >
             FOREX EMPIRE
           </button>
@@ -467,10 +567,12 @@ export default function App() {
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-2 py-3">
+        <nav className="flex-1 overflow-y-auto px-2.5 py-3">
           {NAV_GROUPS.map((group) => (
             <div key={group.title} className="mb-4">
-              <div className="px-2.5 pb-1.5 text-[11px] font-medium text-slate-500">{group.title}</div>
+              <div className="px-2.5 pb-1.5 text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
+                {group.title}
+              </div>
               <div className="space-y-0.5">
                 {group.items.map((item) => {
                   const Icon = item.icon;
@@ -479,13 +581,17 @@ export default function App() {
                     <button
                       key={item.key}
                       onClick={() => handleNavigate(item.key)}
-                      className={`flex w-full items-center gap-2.5 whitespace-nowrap px-2.5 py-1.5 text-left text-xs transition-colors ${
+                      className={`group flex w-full items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-xs transition-all duration-150 ${
                         active
-                          ? 'bg-[#141f32] font-medium text-cyan-300'
-                          : 'text-slate-400 hover:bg-[#111927] hover:text-slate-200'
+                          ? 'fe-nav-active font-semibold text-cyan-200'
+                          : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-100'
                       }`}
                     >
-                      <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-cyan-400' : 'text-slate-500'}`} />
+                      <Icon
+                        className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-hover:scale-110 ${
+                          active ? 'text-cyan-400' : 'text-slate-500 group-hover:text-slate-300'
+                        }`}
+                      />
                       <span className="truncate">{item.label}</span>
                     </button>
                   );
@@ -495,21 +601,21 @@ export default function App() {
           ))}
         </nav>
 
-        <div className="shrink-0 border-t border-[#2a2e39] px-4 py-2.5 text-[11px] text-slate-500">
+        <div className="shrink-0 border-t border-[#1f293d] px-4 py-2.5 text-[11px] text-slate-500">
           <div className="flex items-center justify-between">
             <span>Data Mode</span>
-            <span className={`font-mono font-medium ${statusColorClass(overview?.overallStatus ?? 'DISCONNECTED')}`}>
+            <span className={`font-mono font-semibold ${statusColorClass(overview?.overallStatus ?? 'DISCONNECTED')}`}>
               {overview?.overallStatus ?? '—'}
             </span>
           </div>
-          <div className="mt-0.5 text-[10px] text-slate-600">Paper only · No live orders</div>
+          <div className="mt-0.5 text-[10px] text-slate-500">Paper only · No live orders</div>
         </div>
       </aside>
 
       {/* Main workspace */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Top bar */}
-        <header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b border-[#2a2e39] bg-[#171b26] px-4">
+        <header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b border-[#1f293d] bg-[#0e131e]/90 px-4 backdrop-blur-md">
           <div className="flex min-w-0 items-center gap-3">
             <button
               onClick={() => setMobileMenuOpen(true)}
@@ -520,19 +626,54 @@ export default function App() {
             </button>
             <div className="flex min-w-0 items-center gap-2 text-xs">
               <span className="hidden text-slate-500 sm:inline">Terminal</span>
-              <span className="hidden text-slate-700 sm:inline">/</span>
-              <span className="truncate font-semibold text-slate-100">
+              <span className="hidden text-slate-600 sm:inline">/</span>
+              <span className="truncate font-semibold text-white">
                 {NAV_LABEL_MAP.get(activeView) ?? 'Overview'}
               </span>
             </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {/* Live Auto-Sync Toggle + Interval */}
+            <div className="hidden items-center overflow-hidden rounded-md border border-[#2a354d] bg-[#0a0f1a] sm:flex">
+              <button
+                type="button"
+                onClick={() => setLiveAutoEnabled((v) => !v)}
+                className={`flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 font-mono text-[11px] font-medium transition-colors ${
+                  liveAutoEnabled
+                    ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+                title="Toggle automatic background polling of real Yahoo Finance market data"
+              >
+                {liveAutoEnabled ? (
+                  <Radio className={`h-3 w-3 ${isPolling ? 'animate-pulse text-cyan-300' : 'text-emerald-400'}`} />
+                ) : (
+                  <Pause className="h-3 w-3" />
+                )}
+                <span>{liveAutoEnabled ? 'Live' : 'Paused'}</span>
+              </button>
+              <select
+                aria-label="Auto refresh interval"
+                value={pollIntervalSec}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setPollIntervalSec(next);
+                  setSecondsToNextPoll(next);
+                }}
+                className="border-l border-[#2a354d] bg-[#0a0f1a] px-1.5 py-1 font-mono text-[10px] text-slate-300 outline-none"
+              >
+                <option value={15}>15s</option>
+                <option value={30}>30s</option>
+                <option value={60}>60s</option>
+              </select>
+            </div>
+
             <select
               aria-label="Active Instrument"
               value={symbol}
               onChange={(e) => setSymbol(e.target.value)}
-              className="border border-[#363a45] bg-[#090d16] px-2 py-1 font-mono text-xs text-slate-100 outline-none focus:border-cyan-500"
+              className="rounded-md border border-[#2a354d] bg-[#0a0f1a] px-2.5 py-1 font-mono text-xs font-medium text-slate-100 outline-none transition-colors focus:border-cyan-400"
             >
               {symbolsList.map((sym) => (
                 <option key={sym} value={sym}>
@@ -544,7 +685,7 @@ export default function App() {
               aria-label="Active Timeframe"
               value={timeframe}
               onChange={(e) => setTimeframe(e.target.value as Timeframe)}
-              className="border border-[#363a45] bg-[#090d16] px-2 py-1 font-mono text-xs text-slate-100 outline-none focus:border-cyan-500"
+              className="rounded-md border border-[#2a354d] bg-[#0a0f1a] px-2 py-1 font-mono text-xs font-medium text-slate-100 outline-none transition-colors focus:border-cyan-400"
             >
               {(['M1', 'M5', 'M15', 'M30', 'H1'] as Timeframe[]).map((tf) => (
                 <option key={tf} value={tf}>
@@ -555,15 +696,15 @@ export default function App() {
             <button
               onClick={handleSyncFeed}
               disabled={syncBusy}
-              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap border border-[#363a45] bg-[#242936] px-2.5 py-1 text-xs text-slate-200 transition-colors hover:border-cyan-500/60 hover:text-cyan-200 disabled:opacity-40"
+              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#2d3a54] bg-[#161e2e] px-2.5 py-1 text-xs font-medium text-slate-200 transition-all hover:border-cyan-400/60 hover:text-cyan-200 disabled:opacity-40"
               title="Fetch latest real market bars from Yahoo Finance"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${syncBusy ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-3.5 w-3.5 ${syncBusy || isPolling ? 'animate-spin text-cyan-300' : ''}`} />
               <span className="hidden md:inline">{syncBusy ? 'Syncing...' : 'Sync Feed'}</span>
             </button>
             <a
               href="/api/export/zip"
-              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap border border-[#363a45] bg-[#242936] px-3 py-1 text-xs font-medium text-cyan-300 transition-colors hover:border-cyan-500/60 hover:text-cyan-200"
+              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-cyan-500/40 bg-cyan-500/15 px-3 py-1 text-xs font-semibold text-cyan-200 transition-all hover:border-cyan-400/70 hover:bg-cyan-500/25"
             >
               <Download className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Export ZIP</span>
@@ -574,11 +715,13 @@ export default function App() {
         {/* Scrollable viewport */}
         <main className="flex-1 overflow-y-auto p-4 lg:p-5">
           {globalError && (
-            <div className="mb-4 border border-red-500/40 bg-red-500/10 px-4 py-2 text-xs text-red-300">
+            <div className="mb-4 rounded-md border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-200">
               {globalError}
             </div>
           )}
-          <div className="mx-auto max-w-[1440px]">{renderView()}</div>
+          <div key={activeView} className="fe-view-enter mx-auto max-w-[1440px]">
+            {renderView()}
+          </div>
         </main>
       </div>
       </div>
