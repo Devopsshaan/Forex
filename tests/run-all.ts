@@ -5,9 +5,22 @@ import { buildFeatureMatrix } from '../server/features.ts';
 import { computePressureSnapshot } from '../server/pressure.ts';
 import { brierScore, evaluateCalibration, fitIsotonicPav, fitPlattScaling } from '../server/calibration.ts';
 import { runPredictionEngine } from '../server/models.ts';
-import { runBacktest } from '../server/backtester.ts';
+import { runBacktest, countRolloverUnits, calcQuoteToUsdFactor } from '../server/backtester.ts';
 import { runValidationSuite } from '../server/validation.ts';
 import { evaluateRiskOrder } from '../server/riskEngine.ts';
+import {
+  MARKET_CENTERS,
+  classifyBarSessions,
+  evaluateInstrumentAvailability,
+  findNextMarketCenterTransition,
+  getMarketCenterSnapshots,
+  getUsExchangeEarlyCloses,
+  getUsExchangeHolidays,
+  getUtcOffsetMinutes,
+  isMarketCenterOpenAt,
+  isValidIanaTimeZone,
+  isZoneInDst,
+} from '../src/shared/marketClock.ts';
 
 let passed = 0;
 let failed = 0;
@@ -172,6 +185,221 @@ test('Risk engine blocks martingale, missing SL, stale data, and emergency stop'
     instMap
   );
   assert.equal(shut.allowed, false);
+});
+
+// ── Audited Quant Engine Regression Tests ─────────────────────────────────
+test('Backtester rollover swap counts NY 17:00 boundaries with 3x Wednesday and skips weekends', () => {
+  // Tue 2026-06-09 16:00 ET (20:00 UTC) -> Wed 2026-06-10 16:00 ET (20:00 UTC) = 1 unit (Tue 17:00 ET)
+  const tue16 = Date.UTC(2026, 5, 9, 20, 0, 0) / 1000;
+  const wed16 = Date.UTC(2026, 5, 10, 20, 0, 0) / 1000;
+  assert.equal(countRolloverUnits(tue16, wed16), 1);
+
+  // Wed 2026-06-10 16:00 ET (20:00 UTC) -> Thu 2026-06-11 16:00 ET (20:00 UTC) = 3 units (Wed triple swap)
+  const thu16 = Date.UTC(2026, 5, 11, 20, 0, 0) / 1000;
+  assert.equal(countRolloverUnits(wed16, thu16), 3);
+
+  // Fri 2026-06-12 18:00 ET (22:00 UTC) -> Sun 2026-06-14 16:00 ET (20:00 UTC) = 0 units (weekend skipped)
+  const fri18 = Date.UTC(2026, 5, 12, 22, 0, 0) / 1000;
+  const sun16 = Date.UTC(2026, 5, 14, 20, 0, 0) / 1000;
+  assert.equal(countRolloverUnits(fri18, sun16), 0);
+});
+
+test('Backtester currency conversion rejects unsupported non-USD crosses explicitly', () => {
+  assert.equal(calcQuoteToUsdFactor(eurusd, 1.085), 1);
+  const usdjpy = DEFAULT_INSTRUMENTS.find((i) => i.symbol === 'USDJPY')!;
+  assert.ok(Math.abs(calcQuoteToUsdFactor(usdjpy, 150) - 1 / 150) < 1e-10);
+  const eurgbp = { ...eurusd, symbol: 'EURGBP', baseCurrency: 'EUR', quoteCurrency: 'GBP' };
+  assert.throws(() => calcQuoteToUsdFactor(eurgbp, 0.85), /Non-USD cross/i);
+});
+
+test('Backtester respects explicit spreadPips=0 and skips trades when min 0.01 lot exceeds risk budget', () => {
+  const rZero = runBacktest(
+    fixture.bars,
+    eurusd,
+    {
+      datasetId: fixture.meta.id,
+      symbol: 'EURUSD',
+      timeframe: 'H1',
+      strategyId: 'trend_following',
+      initialBalance: 100000,
+      riskPerTradePct: 1,
+      maxLeverage: 30,
+      spreadPips: 0,
+      commissionPerLot: 0,
+      slippagePips: 0,
+      swapLongPerLot: 0,
+      swapShortPerLot: 0,
+      stopLossAtrMult: 1.5,
+      takeProfitAtrMult: 2.5,
+    },
+    fixture.meta.version,
+    'SIMULATED',
+    true
+  );
+  for (const t of rZero.trades) {
+    assert.equal(t.spreadCost, 0);
+    assert.equal(t.slippageCost, 0);
+    assert.ok(Math.abs(t.grossPnl - t.netPnl) < 0.05);
+  }
+  const rTiny = runBacktest(
+    fixture.bars,
+    eurusd,
+    {
+      datasetId: fixture.meta.id,
+      symbol: 'EURUSD',
+      timeframe: 'H1',
+      strategyId: 'trend_following',
+      initialBalance: 100,
+      riskPerTradePct: 0.1,
+      maxLeverage: 30,
+      spreadPips: 1,
+      commissionPerLot: 7,
+      slippagePips: 0.2,
+      swapLongPerLot: 0,
+      swapShortPerLot: 0,
+      stopLossAtrMult: 3,
+      takeProfitAtrMult: 5,
+    },
+    fixture.meta.version,
+    'SIMULATED',
+    true
+  );
+  assert.equal(rTiny.metrics.totalTrades, 0);
+});
+
+test('Risk engine rejects invalid TP direction and excessive risk on tiny accounts', () => {
+  const instMap = new Map(DEFAULT_INSTRUMENTS.map((i) => [i.symbol, i]));
+  const acc = { balance: 100000, equity: 100000, dailyStartBalance: 100000, peakBalance: 100000 };
+  const badTp = evaluateRiskOrder(
+    { symbol: 'EURUSD', direction: 'LONG', entryPrice: 1.085, stopLoss: 1.082, takeProfit: 1.084, currentSpreadPips: 1, dataAgeSeconds: 0 },
+    eurusd,
+    DEFAULT_RISK_CONFIG,
+    acc,
+    [],
+    instMap
+  );
+  assert.equal(badTp.allowed, false);
+
+  const tinyAcc = { balance: 100, equity: 100, dailyStartBalance: 100, peakBalance: 100 };
+  const tinyRisk = evaluateRiskOrder(
+    { symbol: 'EURUSD', direction: 'LONG', entryPrice: 1.085, stopLoss: 1.075, takeProfit: 1.105, currentSpreadPips: 1, dataAgeSeconds: 0 },
+    eurusd,
+    { ...DEFAULT_RISK_CONFIG, riskPerTradePct: 0.5 },
+    tinyAcc,
+    [],
+    instMap
+  );
+  assert.equal(tinyRisk.allowed, false);
+});
+
+test('CSV parser stores tickVolume=0 (not fabricated 100) when volume column is omitted', () => {
+  const lines = ['timestamp,open,high,low,close'];
+  for (let i = 0; i < 40; i++) {
+    const ts = new Date(Date.UTC(2026, 0, 1, i, 0, 0)).toISOString();
+    lines.push(`${ts},1.1000,1.1020,1.0990,1.1010`);
+  }
+  const parsed = parseCsvMarketData(lines.join('\n'), 'EURUSD', 'H1', 1.0, 5);
+  assert.equal(parsed.bars.length, 40);
+  assert.equal(parsed.bars[0].tickVolume, 0);
+  assert.ok(parsed.warnings.some((w) => /volume/i.test(w)));
+});
+
+test('Prediction engine honestly labels Neural MLP as a Simplified Proxy', () => {
+  const bundle = runPredictionEngine(fixture.bars, 'EURUSD', 'H1', fixture.meta.id, fixture.meta.version, 'SIMULATED', true);
+  const mlp = bundle.models.find((m) => m.modelId === 'neural_mlp');
+  assert.ok(mlp);
+  assert.ok(/proxy/i.test(mlp.modelName) || /proxy/i.test(mlp.family));
+});
+
+// ── Global Market Clock, DST & Instrument Calendar Tests ──────────────────
+test('Global IANA timezones validate and handle DST regimes accurately across countries', () => {
+  const zones = [
+    'Asia/Kolkata',
+    'Asia/Dubai',
+    'Europe/London',
+    'America/New_York',
+    'America/Los_Angeles',
+    'Asia/Tokyo',
+    'Australia/Sydney',
+    'Europe/Berlin',
+  ];
+  for (const z of zones) assert.equal(isValidIanaTimeZone(z), true);
+
+  const winter = new Date(Date.UTC(2026, 0, 15, 12, 0, 0)); // Jan
+  const summer = new Date(Date.UTC(2026, 6, 15, 12, 0, 0)); // Jul
+
+  // Northern Hemisphere DST vs Standard
+  assert.equal(isZoneInDst(winter, 'America/New_York'), false);
+  assert.equal(isZoneInDst(summer, 'America/New_York'), true);
+  assert.equal(getUtcOffsetMinutes(winter, 'America/New_York'), -300);
+  assert.equal(getUtcOffsetMinutes(summer, 'America/New_York'), -240);
+
+  assert.equal(isZoneInDst(winter, 'Europe/London'), false);
+  assert.equal(isZoneInDst(summer, 'Europe/London'), true);
+  assert.equal(getUtcOffsetMinutes(summer, 'Europe/London'), 60);
+
+  // Southern Hemisphere (Australia/Sydney) is inverted DST
+  assert.equal(isZoneInDst(winter, 'Australia/Sydney'), true); // AEDT +11
+  assert.equal(isZoneInDst(summer, 'Australia/Sydney'), false); // AEST +10
+
+  // Non-DST jurisdictions
+  assert.equal(isZoneInDst(winter, 'Asia/Tokyo'), false);
+  assert.equal(isZoneInDst(summer, 'Asia/Tokyo'), false);
+  assert.equal(isZoneInDst(winter, 'Asia/Kolkata'), false);
+  assert.equal(isZoneInDst(summer, 'Asia/Kolkata'), false);
+  assert.equal(isZoneInDst(winter, 'Asia/Dubai'), false);
+  assert.equal(isZoneInDst(summer, 'Asia/Dubai'), false);
+});
+
+test('Market centre schedules cross midnight safely and stay invariant to viewer timezone', () => {
+  const sydney = MARKET_CENTERS.find((c) => c.id === 'sydney')!;
+  // Wed 2026-07-08 23:30 UTC -> Thu 09:30 AEST (OPEN in Sydney, crossing UTC midnight)
+  const lateUtc = new Date(Date.UTC(2026, 6, 8, 23, 30, 0));
+  assert.equal(isMarketCenterOpenAt(sydney, lateUtc), true);
+  const buckets = classifyBarSessions(lateUtc.getTime() / 1000);
+  assert.ok(buckets.includes('Sydney'));
+
+  // View same instant from India, Dubai, London, New York — open/close status MUST be identical
+  const snapIn = getMarketCenterSnapshots(lateUtc, 'Asia/Kolkata');
+  const snapUs = getMarketCenterSnapshots(lateUtc, 'America/New_York');
+  const snapUk = getMarketCenterSnapshots(lateUtc, 'Europe/London');
+  const snapAe = getMarketCenterSnapshots(lateUtc, 'Asia/Dubai');
+  for (let i = 0; i < snapIn.length; i++) {
+    assert.equal(snapIn[i].isOpen, snapUs[i].isOpen);
+    assert.equal(snapIn[i].isOpen, snapUk[i].isOpen);
+    assert.equal(snapIn[i].isOpen, snapAe[i].isOpen);
+    assert.equal(snapIn[i].countdownMs, snapUs[i].countdownMs);
+  }
+
+  // Countdown target actually flips centre state
+  const ny = MARKET_CENTERS.find((c) => c.id === 'new_york')!;
+  const beforeNyOpen = new Date(Date.UTC(2026, 6, 8, 11, 30, 0)); // 07:30 EDT (closed)
+  assert.equal(isMarketCenterOpenAt(ny, beforeNyOpen), false);
+  const nextOpen = findNextMarketCenterTransition(ny, beforeNyOpen, true);
+  assert.equal(isMarketCenterOpenAt(ny, nextOpen), true);
+  assert.equal(Math.round((nextOpen.getTime() - beforeNyOpen.getTime()) / 60000), 30);
+});
+
+test('Instrument calendars enforce weekends, COMEX daily break, US holidays, and early closes', () => {
+  // Saturday closed across all venues
+  const sat = new Date(Date.UTC(2026, 6, 11, 14, 0, 0));
+  assert.equal(evaluateInstrumentAvailability('EURUSD', 'FOREX', sat, 'SPOT_FOREX').state, 'WEEKEND_CLOSED');
+  assert.equal(evaluateInstrumentAvailability('XAUUSD', 'METAL', sat, 'COMEX_GC_FUTURES').state, 'WEEKEND_CLOSED');
+  assert.equal(evaluateInstrumentAvailability('SPY', 'OTHER', sat, 'US_EQUITIES').state, 'WEEKEND_CLOSED');
+
+  // COMEX daily maintenance break: Wed 2026-06-10 17:30 EDT (21:30 UTC)
+  const comexBreak = new Date(Date.UTC(2026, 5, 10, 21, 30, 0));
+  assert.equal(evaluateInstrumentAvailability('XAUUSD', 'METAL', comexBreak, 'COMEX_GC_FUTURES').state, 'MAINTENANCE_BREAK');
+  assert.equal(evaluateInstrumentAvailability('EURUSD', 'FOREX', comexBreak, 'SPOT_FOREX').state, 'OPEN');
+
+  // US Exchange Holidays & Early Closes (2026)
+  const hols = getUsExchangeHolidays(2026);
+  assert.ok(hols.has('2026-12-25'));
+  assert.ok(hols.has('2026-07-03')); // July 4 Sat -> observed Fri Jul 3
+  const xmas = new Date(Date.UTC(2026, 11, 25, 15, 0, 0));
+  assert.equal(evaluateInstrumentAvailability('SPY', 'OTHER', xmas, 'US_EQUITIES').state, 'HOLIDAY_CLOSED');
+  const early = getUsExchangeEarlyCloses(2026);
+  assert.ok(early.size >= 2);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);

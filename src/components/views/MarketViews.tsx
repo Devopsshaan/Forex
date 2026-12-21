@@ -1,7 +1,17 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { Upload, Download, Trash2, RefreshCw } from 'lucide-react';
 import type { DatasetMeta, OHLCBar, PressureSnapshot, Timeframe } from '../../shared/types.ts';
-import { api, formatTs, statusColorClass, type OverviewResponse } from '../../lib/api.ts';
+import { api, formatTs, statusColorClass, type OverviewResponse, type SessionAnalyticsReport } from '../../lib/api.ts';
+import {
+  COMMON_TIMEZONES,
+  detectSystemTimeZone,
+  evaluateInstrumentAvailability,
+  formatClock,
+  formatDateShort,
+  formatOffsetLabel as mcFormatOffsetLabel,
+  getUtcOffsetMinutes as mcGetUtcOffsetMinutes,
+  isZoneInDst as mcIsZoneInDst,
+} from '../../shared/marketClock.ts';
 import { CandlestickChart } from '../CandlestickChart.tsx';
 import { PressureSeriesChart } from '../Charts.tsx';
 
@@ -17,6 +27,8 @@ interface MarketViewProps {
   onSelectTimeframe: (t: Timeframe) => void;
   onRefreshAll: () => Promise<void>;
   onNavigate: (view: string) => void;
+  userTimeZone?: string;
+  use24h?: boolean;
 }
 
 export function OverviewView({
@@ -28,6 +40,8 @@ export function OverviewView({
   pressure,
   onSelectSymbol,
   onNavigate,
+  userTimeZone,
+  use24h,
 }: MarketViewProps) {
   if (!overview) {
     return <div className="p-6 text-sm text-slate-400">Loading terminal overview...</div>;
@@ -60,7 +74,7 @@ export function OverviewView({
         </button>
       </div>
 
-      <LiveKillZoneStrip onNavigate={onNavigate} />
+      <LiveKillZoneStrip onNavigate={onNavigate} userTimeZone={userTimeZone} use24h={use24h} />
 
       {/* Top KPI summary row */}
       <div className="grid grid-cols-2 gap-px border border-[#2a2e39] bg-[#2a2e39] lg:grid-cols-4">
@@ -425,40 +439,22 @@ function getZoneHour(date: Date, timeZone: string): number {
 }
 
 function getUtcOffsetMinutes(date: Date, timeZone: string): number {
-  try {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      timeZoneName: 'shortOffset',
-    }).formatToParts(date);
-    const val = parts.find((p) => p.type === 'timeZoneName')?.value ?? 'GMT';
-    if (val === 'GMT' || val === 'UTC') return 0;
-    const m = val.match(/^GMT([+-])(\d{1,2})(?::(\d{2}))?$/);
-    if (!m) return 0;
-    const sign = m[1] === '-' ? -1 : 1;
-    return sign * (Number(m[2]) * 60 + Number(m[3] ?? '0'));
-  } catch {
-    return 0;
-  }
+  return mcGetUtcOffsetMinutes(date, timeZone);
 }
 
 function isZoneInDst(date: Date, timeZone: string): boolean {
-  const year = date.getUTCFullYear();
-  const janOffset = getUtcOffsetMinutes(new Date(Date.UTC(year, 0, 15, 12, 0, 0)), timeZone);
-  const julOffset = getUtcOffsetMinutes(new Date(Date.UTC(year, 6, 15, 12, 0, 0)), timeZone);
-  if (janOffset === julOffset) return false;
-  const standardOffset = Math.min(janOffset, julOffset);
-  return getUtcOffsetMinutes(date, timeZone) > standardOffset;
+  return mcIsZoneInDst(date, timeZone);
 }
 
-function formatUtcWindowInTz(openUtcHour: number, closeUtcHour: number, targetTz: string, refDate: Date): string {
+function formatUtcWindowInTz(openUtcHour: number, closeUtcHour: number, targetTz: string, refDate: Date, use24h = false): string {
   const y = refDate.getUTCFullYear();
   const m = refDate.getUTCMonth();
   const d = refDate.getUTCDate();
-  const fmt = new Intl.DateTimeFormat('en-US', {
+  const fmt = new Intl.DateTimeFormat(use24h ? 'en-GB' : 'en-US', {
     timeZone: targetTz,
     hour: '2-digit',
     minute: '2-digit',
-    hour12: true,
+    hour12: !use24h,
   });
   const start = fmt.format(new Date(Date.UTC(y, m, d, openUtcHour, 0, 0))).replace(' ', '');
   const end = fmt.format(new Date(Date.UTC(y, m, d, closeUtcHour, 0, 0))).replace(' ', '');
@@ -466,11 +462,7 @@ function formatUtcWindowInTz(openUtcHour: number, closeUtcHour: number, targetTz
 }
 
 function formatOffsetLabel(offsetMin: number): string {
-  const sign = offsetMin >= 0 ? '+' : '-';
-  const abs = Math.abs(offsetMin);
-  const hh = Math.floor(abs / 60);
-  const mm = abs % 60;
-  return `UTC${sign}${hh}${mm > 0 ? `:${String(mm).padStart(2, '0')}` : ''}`;
+  return mcFormatOffsetLabel(offsetMin);
 }
 
 interface KillZoneStatus {
@@ -567,52 +559,86 @@ function computeKillZones(now: Date): KillZoneStatus[] {
   ];
 }
 
-function LiveKillZoneStrip({ onNavigate }: { onNavigate: (tab: any) => void }) {
+function LiveKillZoneStrip({
+  onNavigate,
+  userTimeZone,
+  use24h = true,
+}: {
+  onNavigate: (tab: any) => void;
+  userTimeZone?: string;
+  use24h?: boolean;
+}) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 1000);
     return () => window.clearInterval(id);
   }, []);
 
+  const displayTz = userTimeZone ?? detectSystemTimeZone();
   const kzs = computeKillZones(now);
-  const utcClock = formatZoneClock(now, 'UTC');
-  const istClock = formatZoneClock(now, 'Asia/Kolkata');
+  const utcClock = formatClock(now, 'UTC', true, true);
+  const localClock = formatClock(now, displayTz, use24h, true);
+  const localParts = formatZoneClock(now, displayTz);
 
   return (
-    <div className="grid grid-cols-1 gap-px border border-[#2a2e39] bg-[#2a2e39] md:grid-cols-4">
-      <div className="bg-[#1e222d] px-3.5 py-2.5">
-        <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
-          <span>LIVE CLOCKS</span>
-          <button
-            onClick={() => onNavigate('sessions')}
-            className="text-cyan-400 hover:text-cyan-300"
-          >
-            Sessions →
-          </button>
-        </div>
-        <div className="mt-1 flex items-baseline justify-between font-mono text-xs tabular-nums">
-          <span className="text-slate-100">{istClock.time} <span className="text-[10px] text-slate-500">IST</span></span>
-          <span className="text-cyan-400">{utcClock.time} <span className="text-[10px] text-slate-500">UTC</span></span>
+    <div className="fe-3d-stage grid grid-cols-1 gap-2.5 md:grid-cols-4">
+      <div className="fe-3d-plate fe-3d-dark px-3.5 py-2.5">
+        <div className="relative z-10">
+          <div className="flex items-center justify-between font-mono text-[10px] text-cyan-300">
+            <span>LOCAL · {localParts.zone}</span>
+            <button onClick={() => onNavigate('sessions')} className="text-cyan-300 hover:text-white">
+              Sessions →
+            </button>
+          </div>
+          <div className="mt-1 flex items-baseline justify-between font-mono text-xs tabular-nums">
+            <span className="font-bold text-white">{localClock}</span>
+            <span className="text-cyan-300">{utcClock} <span className="text-[10px] text-slate-400">UTC</span></span>
+          </div>
         </div>
       </div>
-      {kzs.map((kz) => (
-        <button
-          key={kz.id}
-          onClick={() => onNavigate('sessions')}
-          className="bg-[#1e222d] px-3.5 py-2.5 text-left transition-colors hover:bg-[#242936]"
-        >
-          <div className="flex items-center justify-between font-mono text-[10px]">
-            <span className="font-semibold text-slate-200">{kz.label} KILL ZONE</span>
-            <span className={kz.active ? 'font-semibold text-emerald-400' : 'text-slate-500'}>
-              {kz.active ? 'ACTIVE' : 'WAIT'}
-            </span>
-          </div>
-          <div className="mt-1 flex items-baseline justify-between font-mono text-[11px] tabular-nums">
-            <span className="text-slate-300">{formatUtcWindowInTz(kz.openUtcHour, kz.closeUtcHour, 'Asia/Kolkata', now)} IST</span>
-            <span className="text-[10px] text-slate-500">{kz.countdownLabel}</span>
-          </div>
-        </button>
-      ))}
+      {kzs.map((kz) => {
+        const plateCls = kz.active
+          ? kz.accent === 'red'
+            ? 'fe-3d-plate fe-3d-plate-active fe-3d-red fe-3d-red-active'
+            : kz.accent === 'emerald'
+            ? 'fe-3d-plate fe-3d-plate-active fe-3d-green fe-3d-green-active'
+            : 'fe-3d-plate fe-3d-plate-active fe-3d-amber fe-3d-amber-active'
+          : 'fe-3d-plate fe-3d-muted';
+        return (
+          <button
+            key={kz.id}
+            onClick={() => onNavigate('sessions')}
+            className={`${plateCls} px-3.5 py-2.5 text-left`}
+          >
+            <div className="relative z-10">
+              <div className="flex items-center justify-between font-mono text-[10px]">
+                <span className={`font-bold ${kz.active ? 'text-white' : 'text-slate-200'}`}>
+                  {kz.label} KILL ZONE
+                </span>
+                <span className="flex items-center gap-1.5">
+                  {kz.active && (
+                    <span className="relative flex h-1.5 w-1.5">
+                      <span className="fe-beacon-ring bg-white" />
+                      <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-white" />
+                    </span>
+                  )}
+                  <span className={kz.active ? 'font-bold text-white' : 'text-slate-500'}>
+                    {kz.active ? 'ACTIVE' : 'WAIT'}
+                  </span>
+                </span>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between font-mono text-[11px] tabular-nums">
+                <span className={kz.active ? 'font-semibold text-white' : 'text-slate-300'}>
+                  {formatUtcWindowInTz(kz.openUtcHour, kz.closeUtcHour, displayTz, now, use24h)}
+                </span>
+                <span className={`text-[10px] ${kz.active ? 'text-white/85' : 'text-slate-500'}`}>
+                  {kz.countdownLabel}
+                </span>
+              </div>
+            </div>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -624,18 +650,7 @@ const SESSION_ZONES: Record<'Sydney' | 'Tokyo' | 'London' | 'New York', { tz: st
   'New York': { tz: 'America/New_York', country: 'United States / Canada', localOpen: '08:00–17:00 local' },
 };
 
-const CONVERTER_TIMEZONES: { id: string; label: string }[] = [
-  { id: 'Asia/Kolkata', label: 'Kolkata (IST +5:30)' },
-  { id: 'UTC', label: 'UTC (GMT +0)' },
-  { id: 'Europe/London', label: 'London (UK)' },
-  { id: 'America/New_York', label: 'New York (ET)' },
-  { id: 'Asia/Tokyo', label: 'Tokyo (JST)' },
-  { id: 'Australia/Sydney', label: 'Sydney (AET)' },
-  { id: 'Asia/Dubai', label: 'Dubai (GST)' },
-  { id: 'Asia/Singapore', label: 'Singapore (SGT)' },
-  { id: 'Europe/Berlin', label: 'Frankfurt (CET)' },
-  { id: 'Europe/Zurich', label: 'Zurich (CET)' },
-];
+const CONVERTER_TIMEZONES = COMMON_TIMEZONES;
 
 function getLocalMinutesInTz(date: Date, timeZone: string): number {
   const parts = new Intl.DateTimeFormat('en-GB', {
@@ -717,10 +732,10 @@ function ForexMarketHoursConverter({
       tz: SESSION_ZONES.Sydney.tz,
       openUtcMin: (sydneyIsDst ? 21 : 22) * 60,
       closeUtcMin: (sydneyIsDst ? 6 : 7) * 60,
-      barClass: 'bg-blue-600/80 border border-blue-400/50',
+      barClass: 'fe-3d-bar bg-gradient-to-b from-blue-400 via-blue-600 to-blue-800 border border-blue-300/60',
       labelClass: 'text-blue-400',
       weight: 0.7,
-      flagBg: 'bg-blue-900/70 text-blue-200 border-blue-500/40',
+      flagBg: 'bg-blue-900/80 text-blue-100 border-blue-400/50',
     },
     {
       name: 'Tokyo',
@@ -728,10 +743,10 @@ function ForexMarketHoursConverter({
       tz: SESSION_ZONES.Tokyo.tz,
       openUtcMin: 0,
       closeUtcMin: 9 * 60,
-      barClass: 'bg-fuchsia-700/75 border border-fuchsia-400/50',
+      barClass: 'fe-3d-bar bg-gradient-to-b from-fuchsia-400 via-fuchsia-600 to-fuchsia-900 border border-fuchsia-300/60',
       labelClass: 'text-fuchsia-400',
       weight: 1.0,
-      flagBg: 'bg-red-900/60 text-red-200 border-red-500/40',
+      flagBg: 'bg-red-900/80 text-red-100 border-red-400/50',
     },
     {
       name: 'London',
@@ -739,10 +754,10 @@ function ForexMarketHoursConverter({
       tz: SESSION_ZONES.London.tz,
       openUtcMin: (londonIsDst ? 7 : 8) * 60,
       closeUtcMin: (londonIsDst ? 16 : 17) * 60,
-      barClass: 'bg-sky-500/80 border border-sky-300/60',
+      barClass: 'fe-3d-bar bg-gradient-to-b from-sky-300 via-sky-500 to-sky-700 border border-sky-200/70',
       labelClass: 'text-sky-400',
       weight: 1.9,
-      flagBg: 'bg-sky-900/60 text-sky-200 border-sky-500/40',
+      flagBg: 'bg-sky-900/80 text-sky-100 border-sky-400/50',
     },
     {
       name: 'New York',
@@ -750,10 +765,10 @@ function ForexMarketHoursConverter({
       tz: SESSION_ZONES['New York'].tz,
       openUtcMin: (nyIsDst ? 12 : 13) * 60,
       closeUtcMin: (nyIsDst ? 21 : 22) * 60,
-      barClass: 'bg-emerald-500/80 border border-emerald-300/60',
+      barClass: 'fe-3d-bar bg-gradient-to-b from-emerald-300 via-emerald-500 to-emerald-800 border border-emerald-200/70',
       labelClass: 'text-emerald-400',
       weight: 1.8,
-      flagBg: 'bg-emerald-900/60 text-emerald-200 border-emerald-500/40',
+      flagBg: 'bg-emerald-900/80 text-emerald-100 border-emerald-400/50',
     },
   ];
 
@@ -987,11 +1002,11 @@ function ForexMarketHoursConverter({
                         {r.name.toUpperCase()} SESSION {isOpen ? 'OPEN' : 'CLOSED'}
                       </div>
 
-                      {/* Wrapped session bars */}
+                      {/* Wrapped 3D glossy session bars */}
                       {segs.map((seg, idx) => (
                         <div
                           key={idx}
-                          className={`absolute bottom-2 h-6 ${r.barClass} ${isOpen ? 'opacity-100' : 'opacity-65'}`}
+                          className={`absolute bottom-2 h-6 ${r.barClass} ${isOpen ? 'fe-3d-bar-active opacity-100' : 'opacity-50'}`}
                           style={{
                             left: `${seg.leftPct}%`,
                             width: `${seg.widthPct}%`,
@@ -1067,28 +1082,78 @@ function ForexMarketHoursConverter({
 
 export function SessionsView({
   overview,
+  symbol = 'EURUSD',
+  timeframe = 'H1',
   onSelectSymbol,
   onNavigate,
-}: Pick<MarketViewProps, 'overview' | 'onSelectSymbol' | 'onNavigate'>) {
-  const [now, setNow] = useState(() => new Date());
-  const systemTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  const [selectedTz, setSelectedTz] = useState<string>('Asia/Kolkata');
-  const [use24h, setUse24h] = useState<boolean>(false);
+  now: externalNow,
+  userTimeZone: externalTz,
+  systemTimeZone: externalSystemTz,
+  isAutoTz: externalIsAuto,
+  use24h: externalUse24h,
+  onSelectTz: externalSelectTz,
+  onResetAutoTz: externalResetAuto,
+  onToggle24h: externalToggle24h,
+}: Pick<MarketViewProps, 'overview' | 'onSelectSymbol' | 'onNavigate'> & {
+  symbol?: string;
+  timeframe?: Timeframe;
+  now?: Date;
+  userTimeZone?: string;
+  systemTimeZone?: string;
+  isAutoTz?: boolean;
+  use24h?: boolean;
+  onSelectTz?: (tz: string) => void;
+  onResetAutoTz?: () => void;
+  onToggle24h?: () => void;
+}) {
+  const [localNow, setLocalNow] = useState(() => new Date());
+  const detectedTz = externalSystemTz ?? detectSystemTimeZone();
+  const [localTz, setLocalTz] = useState<string>(detectedTz);
+  const [localUse24h, setLocalUse24h] = useState<boolean>(true);
+  const [analytics, setAnalytics] = useState<SessionAnalyticsReport | null>(null);
+  const [analyticsError, setAnalyticsError] = useState<string | null>(null);
+  const [analyticsBusy, setAnalyticsBusy] = useState(false);
+
+  const now = externalNow ?? localNow;
+  const selectedTz = externalTz ?? localTz;
+  const use24h = externalUse24h ?? localUse24h;
+  const isAutoTz = externalIsAuto ?? selectedTz === detectedTz;
+  const setSelectedTz = externalSelectTz ?? setLocalTz;
+  const toggle24h = externalToggle24h ?? (() => setLocalUse24h((v) => !v));
 
   useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 1000);
+    if (externalNow) return;
+    const id = window.setInterval(() => setLocalNow(new Date()), 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [externalNow]);
+
+  useEffect(() => {
+    let active = true;
+    setAnalyticsBusy(true);
+    setAnalyticsError(null);
+    api
+      .getSessionAnalytics(symbol, timeframe)
+      .then((rep) => {
+        if (active) setAnalytics(rep);
+      })
+      .catch((err) => {
+        if (active) {
+          setAnalytics(null);
+          setAnalyticsError(err instanceof Error ? err.message : 'Unable to load real-data session analytics');
+        }
+      })
+      .finally(() => {
+        if (active) setAnalyticsBusy(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [symbol, timeframe]);
 
   if (!overview) return <div className="p-6 text-sm text-slate-400">Loading sessions...</div>;
 
   const activeDisplayTz = selectedTz;
-  const activeDisplayLabel =
-    selectedTz === 'Asia/Kolkata'
-      ? 'IST (UTC+5:30)'
-      : selectedTz === 'UTC'
-      ? 'UTC (UTC+0)'
-      : `${selectedTz} (${formatOffsetLabel(getUtcOffsetMinutes(now, selectedTz))})`;
+  const activeDisplayLabel = `${selectedTz} (${formatOffsetLabel(getUtcOffsetMinutes(now, selectedTz))})${isAutoTz ? ' · AUTO' : ''}`;
   const displayClock = formatZoneClock(now, activeDisplayTz);
 
   const londonIsDst = isZoneInDst(now, SESSION_ZONES.London.tz);
@@ -1102,7 +1167,6 @@ export function SessionsView({
   const londonClock = formatZoneClock(now, SESSION_ZONES.London.tz);
   const nyClock = formatZoneClock(now, SESSION_ZONES['New York'].tz);
 
-  // Determine LIVE open/closed accurately from each country's local weekday business hours (Mon–Fri)
   const isWeekdayInZone = (tz: string) => {
     const wd = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(now);
     return wd !== 'Sat' && wd !== 'Sun';
@@ -1145,10 +1209,10 @@ export function SessionsView({
           onSelectSymbol(row.instrument.symbol);
           onNavigate('overview');
         }}
-        className="flex items-center justify-between border border-[#2a2e39] bg-[#171b26] px-2.5 py-1.5 font-mono text-[11px] tabular-nums transition-colors hover:border-cyan-500/60"
+        className="fe-3d-plate fe-3d-muted flex w-full items-center justify-between px-3 py-1.5 font-mono text-[11px] tabular-nums hover:border-cyan-400/60"
       >
-        <span className="font-semibold text-slate-200">{row.instrument.symbol}</span>
-        <span className="text-slate-400">
+        <span className="relative z-10 font-semibold text-slate-100">{row.instrument.symbol}</span>
+        <span className="relative z-10 text-cyan-300">
           {row.lastClose !== null ? row.lastClose.toFixed(row.instrument.digits) : '—'}
         </span>
       </button>
@@ -1158,576 +1222,691 @@ export function SessionsView({
   const overlaps = [
     {
       name: 'Sydney / Tokyo Overlap',
-      window: '00:00–06:00 UTC · 09:00–15:00 JST',
+      window: `${formatUtcWindowInTz(0, 6, activeDisplayTz, now, use24h)} (${displayClock.zone}) · 00:00–06:00 UTC`,
       active: sydneyOpenLive && tokyoOpenLive,
       note: 'AUD · NZD · JPY Asian consolidation & breakout zone',
     },
     {
       name: 'Tokyo / London Overlap',
-      window: '07:00–09:00 UTC · 08:00–10:00 UK',
+      window: `${formatUtcWindowInTz(7, 9, activeDisplayTz, now, use24h)} (${displayClock.zone}) · 07:00–09:00 UTC`,
       active: tokyoOpenLive && londonOpenLive,
       note: 'Transition into European EUR · GBP · CHF liquidity',
     },
     {
       name: 'London / New York Overlap',
-      window: '12:00–16:00 UTC · 08:00–12:00 ET',
+      window: `${formatUtcWindowInTz(12, 16, activeDisplayTz, now, use24h)} (${displayClock.zone}) · 12:00–16:00 UTC`,
       active: londonOpenLive && nyOpenLive,
-      note: 'Peak global FX & Gold (GC=F) volume and tightest institutional spreads',
+      note: 'Historically peak FX & Gold (GC=F) overlap activity',
     },
   ];
 
   const liveCountryClocks = [
-    { label: 'Sydney', country: 'Australia', clock: sydneyClock, open: sydneyOpenLive, hours: '08:00–17:00 local' },
-    { label: 'Tokyo', country: 'Japan', clock: tokyoClock, open: tokyoOpenLive, hours: '09:00–18:00 local' },
-    { label: 'London', country: 'UK / Europe', clock: londonClock, open: londonOpenLive, hours: '08:00–17:00 local' },
-    { label: 'New York', country: 'USA / Canada', clock: nyClock, open: nyOpenLive, hours: '08:00–17:00 local' },
+    { label: 'Sydney', country: 'Australia', clock: sydneyClock, tz: SESSION_ZONES.Sydney.tz, open: sydneyOpenLive, hours: '08:00–17:00 local', plate: 'fe-3d-red fe-3d-red-active' },
+    { label: 'Tokyo', country: 'Japan', clock: tokyoClock, tz: SESSION_ZONES.Tokyo.tz, open: tokyoOpenLive, hours: '09:00–18:00 local', plate: 'fe-3d-red fe-3d-red-active' },
+    { label: 'London', country: 'UK / Europe', clock: londonClock, tz: SESSION_ZONES.London.tz, open: londonOpenLive, hours: '08:00–17:00 local', plate: 'fe-3d-green fe-3d-green-active' },
+    { label: 'New York', country: 'USA / Canada', clock: nyClock, tz: SESSION_ZONES['New York'].tz, open: nyOpenLive, hours: '08:00–17:00 local', plate: 'fe-3d-amber fe-3d-amber-active' },
+  ];
+
+  // Separate regulated exchange calendars vs decentralized OTC Spot FX
+  const calendarRows = [
+    evaluateInstrumentAvailability('EURUSD', 'FOREX', now, 'SPOT_FOREX'),
+    evaluateInstrumentAvailability('XAUUSD_SPOT', 'METAL', now, 'SPOT_XAUUSD_BROKER'),
+    evaluateInstrumentAvailability('XAUUSD (GC=F)', 'METAL', now, 'COMEX_GC_FUTURES'),
+    evaluateInstrumentAvailability('US EQUITIES', 'OTHER', now, 'US_EQUITIES'),
   ];
 
   return (
     <div className="space-y-5">
-      {/* Live Country Clocks Strip (1-second real tick, DST-aware) */}
-      <div className="grid grid-cols-2 gap-px border border-[#2a2e39] bg-[#2a2e39] lg:grid-cols-5">
-        <div className="bg-[#1e222d] px-4 py-3">
-          <div className="text-[11px] text-slate-400">Master UTC</div>
-          <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-cyan-400">{utcClock.time}</div>
-          <div className="font-mono text-[10px] text-slate-500">{utcClock.dateStr} · UTC</div>
+      {/* Live 3D Country Clocks Strip (1-second real tick, DST-aware, auto-detected local timezone) */}
+      <div className="fe-3d-stage grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <div className="fe-3d-plate fe-3d-dark px-4 py-3">
+          <div className="relative z-10">
+            <div className="flex items-center justify-between text-[10px] font-mono text-cyan-300">
+              <span>MASTER UTC</span>
+              <span>ISO</span>
+            </div>
+            <div className="mt-1 font-mono text-lg font-bold tabular-nums text-cyan-300">{utcClock.time}</div>
+            <div className="font-mono text-[10px] text-slate-400">{utcClock.dateStr} · UTC+0</div>
+          </div>
         </div>
         {liveCountryClocks.map((c) => (
-          <div key={c.label} className="bg-[#1e222d] px-4 py-3">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-slate-300">{c.label}</span>
-              <span className={`font-mono font-semibold ${c.open ? 'text-emerald-400' : 'text-slate-500'}`}>
-                {c.open ? 'OPEN' : 'CLOSED'}
-              </span>
-            </div>
-            <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-slate-100">{c.clock.time}</div>
-            <div className="font-mono text-[10px] text-slate-500">
-              {c.country} · {c.clock.zone} · {c.hours}
+          <div
+            key={c.label}
+            className={`fe-3d-plate px-4 py-3 ${c.open ? `fe-3d-plate-active ${c.plate}` : 'fe-3d-muted'}`}
+          >
+            <div className="relative z-10">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className={`font-bold ${c.open ? 'text-white' : 'text-slate-300'}`}>{c.label}</span>
+                <span className="flex items-center gap-1.5 font-mono text-[10px] font-bold">
+                  {c.open && (
+                    <span className="relative flex h-2 w-2">
+                      <span className="fe-beacon-ring bg-white" />
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-white" />
+                    </span>
+                  )}
+                  <span className={c.open ? 'text-white' : 'text-slate-500'}>
+                    {c.open ? 'OPEN' : 'CLOSED'}
+                  </span>
+                </span>
+              </div>
+              <div className={`mt-1 font-mono text-lg font-bold tabular-nums ${c.open ? 'text-white' : 'text-slate-100'}`}>
+                {formatClock(now, c.tz, use24h, true)}
+              </div>
+              <div className={`font-mono text-[10px] ${c.open ? 'text-white/85' : 'text-slate-500'}`}>
+                {c.country} · {formatDateShort(now, c.tz)} · {c.clock.zone}
+              </div>
             </div>
           </div>
         ))}
       </div>
 
-      {/* Live Forex Market Time Zone Converter (aligns ALL panels below) */}
+      {/* Live Forex Market Time Zone Converter (synced globally with auto-detected OS timezone) */}
       <ForexMarketHoursConverter
         now={now}
         selectedTz={selectedTz}
-        systemTz={systemTz}
+        systemTz={detectedTz}
         onSelectTz={setSelectedTz}
         use24h={use24h}
-        onToggle24h={() => setUse24h((v) => !v)}
+        onToggle24h={toggle24h}
         liveOpenByName={liveOpenByName}
       />
 
-      {/* Structured Hierarchy Diagram (matches user specification) */}
-      <div className="border border-[#2a2e39] bg-[#1e222d] p-5">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-[#2a2e39] pb-3">
+      {/* Realistic 3D Beveled Hierarchy Diagram (animated flowing connectors + live active highlights) */}
+      <div className="fe-3d-stage border border-[#2a2e39] bg-gradient-to-b from-[#1e2433] via-[#1a1f2c] to-[#151924] p-5 shadow-[0_14px_36px_-12px_rgba(0,0,0,0.8)]">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-2 border-b border-[#2a2e39] pb-3">
           <div>
-            <h2 className="text-sm font-semibold text-slate-100">Forex Trading Sessions &amp; Currency Mapping</h2>
-            <p className="text-xs text-slate-500">
-              Live country-local open/close logic (Mon–Fri business hours, DST-aware IANA timezones).
+            <h2 className="text-sm font-bold tracking-wide text-slate-100">
+              Forex Trading Sessions &amp; Currency Mapping (Live 3D View)
+            </h2>
+            <p className="text-xs text-slate-400">
+              Country-local IANA schedules (Mon–Fri business hours, automatic DST transitions). Active sessions illuminate with live sheen.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-4 font-mono text-[11px]">
-            <span className={asianOpen ? 'text-red-400' : 'text-slate-500'}>
+          <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] font-bold">
+            <span className={`px-2 py-0.5 border ${asianOpen ? 'border-red-400/70 bg-red-500/20 text-red-200' : 'border-[#363a45] text-slate-500'}`}>
               ASIAN: {asianOpen ? 'OPEN' : 'CLOSED'}
             </span>
-            <span className={londonOpen ? 'text-emerald-400' : 'text-slate-500'}>
+            <span className={`px-2 py-0.5 border ${londonOpen ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200' : 'border-[#363a45] text-slate-500'}`}>
               LONDON: {londonOpen ? 'OPEN' : 'CLOSED'}
             </span>
-            <span className={nyOpen ? 'text-amber-400' : 'text-slate-500'}>
+            <span className={`px-2 py-0.5 border ${nyOpen ? 'border-amber-400/70 bg-amber-500/20 text-amber-200' : 'border-[#363a45] text-slate-500'}`}>
               NEW YORK: {nyOpen ? 'OPEN' : 'CLOSED'}
             </span>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-7 lg:grid-cols-3">
           {/* ASIAN GROUP: SYDNEY + TOKYO -> ASIAN -> (AUD - NZD - JPY) */}
           <div className="flex flex-col">
-            <div className="grid grid-cols-2 gap-2">
-              <div
-                className={`border px-3 py-2 text-center ${
-                  sydneyOpenLive
-                    ? 'border-cyan-500/60 bg-cyan-500/10 text-cyan-200'
-                    : 'border-[#363a45] bg-[#242936] text-slate-300'
-                }`}
-              >
-                <div className="text-xs font-semibold tracking-wide">SYDNEY</div>
-                <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-slate-100">
-                  {sydneyClock.time}
-                </div>
-                <div className="font-mono text-[10px] text-slate-400">
-                  {sydneyClock.zone} · {sydneyOpenLive ? 'OPEN' : 'CLOSED'}
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className={`fe-3d-plate fe-3d-blue ${sydneyOpenLive ? 'fe-3d-plate-active fe-3d-blue-active' : 'opacity-75'} px-3 py-2.5 text-center`}>
+                <div className="relative z-10">
+                  <div className="text-xs font-extrabold tracking-wider text-white drop-shadow">SYDNEY</div>
+                  <div className="mt-0.5 font-mono text-xs font-bold tabular-nums text-white/95">
+                    {formatClock(now, SESSION_ZONES.Sydney.tz, use24h, true)}
+                  </div>
+                  <div className="font-mono text-[9px] font-semibold text-blue-100">
+                    {sydneyClock.zone} · {sydneyOpenLive ? 'OPEN' : 'CLOSED'}
+                  </div>
                 </div>
               </div>
-              <div
-                className={`border px-3 py-2 text-center ${
-                  tokyoOpenLive
-                    ? 'border-cyan-500/60 bg-cyan-500/10 text-cyan-200'
-                    : 'border-[#363a45] bg-[#242936] text-slate-300'
-                }`}
-              >
-                <div className="text-xs font-semibold tracking-wide">TOKYO</div>
-                <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-slate-100">
-                  {tokyoClock.time}
-                </div>
-                <div className="font-mono text-[10px] text-slate-400">
-                  {tokyoClock.zone} · {tokyoOpenLive ? 'OPEN' : 'CLOSED'}
+              <div className={`fe-3d-plate fe-3d-blue ${tokyoOpenLive ? 'fe-3d-plate-active fe-3d-blue-active' : 'opacity-75'} px-3 py-2.5 text-center`}>
+                <div className="relative z-10">
+                  <div className="text-xs font-extrabold tracking-wider text-white drop-shadow">TOKYO</div>
+                  <div className="mt-0.5 font-mono text-xs font-bold tabular-nums text-white/95">
+                    {formatClock(now, SESSION_ZONES.Tokyo.tz, use24h, true)}
+                  </div>
+                  <div className="font-mono text-[9px] font-semibold text-blue-100">
+                    {tokyoClock.zone} · {tokyoOpenLive ? 'OPEN' : 'CLOSED'}
+                  </div>
                 </div>
               </div>
             </div>
 
-            <svg viewBox="0 0 240 42" className="mx-auto h-10 w-full max-w-[260px]" aria-hidden="true">
-              <line x1="60" y1="2" x2="116" y2="36" stroke="#38bdf8" strokeOpacity="0.65" strokeWidth="1.6" />
-              <line x1="180" y1="2" x2="124" y2="36" stroke="#38bdf8" strokeOpacity="0.65" strokeWidth="1.6" />
-              <polygon points="120,41 114,32 126,32" fill="#38bdf8" fillOpacity="0.85" />
+            <svg viewBox="0 0 240 48" className="mx-auto h-12 w-full max-w-[260px]" aria-hidden="true">
+              <defs>
+                <filter id="feGlowBlue" x="-30%" y="-30%" width="160%" height="160%">
+                  <feGaussianBlur stdDeviation="2.5" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+              <line x1="58" y1="2" x2="116" y2="39" stroke="#38bdf8" strokeOpacity="0.25" strokeWidth="5" strokeLinecap="round" />
+              <line x1="182" y1="2" x2="124" y2="39" stroke="#38bdf8" strokeOpacity="0.25" strokeWidth="5" strokeLinecap="round" />
+              <line x1="58" y1="2" x2="116" y2="39" stroke="#60a5fa" strokeWidth="2.4" strokeLinecap="round" className={sydneyOpenLive ? 'fe-flow-line' : ''} filter="url(#feGlowBlue)" />
+              <line x1="182" y1="2" x2="124" y2="39" stroke="#60a5fa" strokeWidth="2.4" strokeLinecap="round" className={tokyoOpenLive ? 'fe-flow-line' : ''} filter="url(#feGlowBlue)" />
+              <polygon points="120,46 111,33 129,33" fill="#60a5fa" filter="url(#feGlowBlue)" />
             </svg>
 
-            <div
-              className={`border px-4 py-2.5 text-center ${
-                asianOpen
-                  ? 'border-red-500/60 bg-red-500/15 text-red-200'
-                  : 'border-red-500/25 bg-red-500/5 text-red-300/70'
-              }`}
-            >
-              <div className="text-sm font-bold tracking-wider">ASIAN</div>
-              <div className="font-mono text-[10px]">{asianOpen ? 'ACTIVE SESSION' : 'INACTIVE'}</div>
+            <div className={`fe-3d-plate fe-3d-red ${asianOpen ? 'fe-3d-plate-active fe-3d-red-active' : 'opacity-75'} px-4 py-3 text-center`}>
+              <div className="relative z-10">
+                <div className="text-base font-extrabold tracking-widest text-white drop-shadow">ASIAN</div>
+                <div className="font-mono text-[10px] font-semibold tracking-wider text-red-100">
+                  {asianOpen ? '● ACTIVE SESSION' : 'INACTIVE'}
+                </div>
+              </div>
             </div>
 
-            <div className="mt-2 border border-[#363a45] bg-[#131722] px-3 py-2 text-center font-mono text-xs font-semibold tracking-wide text-slate-100">
-              ( AUD – NZD – JPY )
+            <div className="fe-3d-plate fe-3d-dark mt-2.5 px-3 py-2 text-center font-mono text-xs font-bold tracking-widest text-white">
+              <span className="relative z-10">( AUD – NZD – JPY )</span>
             </div>
 
-            <div className="mt-2 space-y-1.5">{renderPairChips(['AUD', 'NZD', 'JPY'])}</div>
+            <div className="mt-2.5 space-y-1.5">{renderPairChips(['AUD', 'NZD', 'JPY'])}</div>
           </div>
 
           {/* LONDON GROUP: EUROPEAN -> LONDON -> (EUR - GBP - CHF) */}
           <div className="flex flex-col">
-            <div
-              className={`border px-3 py-2 text-center ${
-                londonOpenLive
-                  ? 'border-cyan-500/60 bg-cyan-500/10 text-cyan-200'
-                  : 'border-[#363a45] bg-[#242936] text-slate-300'
-              }`}
-            >
-              <div className="text-xs font-semibold tracking-wide">EUROPEAN</div>
-              <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-slate-100">
-                {londonClock.time}
-              </div>
-              <div className="font-mono text-[10px] text-slate-400">
-                {londonClock.zone} · {londonOpenLive ? 'OPEN' : 'CLOSED'}
+            <div className={`fe-3d-plate fe-3d-blue ${londonOpenLive ? 'fe-3d-plate-active fe-3d-blue-active' : 'opacity-75'} px-3 py-2.5 text-center`}>
+              <div className="relative z-10">
+                <div className="text-xs font-extrabold tracking-wider text-white drop-shadow">EUROPEAN</div>
+                <div className="mt-0.5 font-mono text-xs font-bold tabular-nums text-white/95">
+                  {formatClock(now, SESSION_ZONES.London.tz, use24h, true)}
+                </div>
+                <div className="font-mono text-[9px] font-semibold text-blue-100">
+                  {londonClock.zone} · {londonOpenLive ? 'OPEN' : 'CLOSED'}
+                </div>
               </div>
             </div>
 
-            <svg viewBox="0 0 240 42" className="mx-auto h-10 w-full max-w-[260px]" aria-hidden="true">
-              <line x1="120" y1="2" x2="120" y2="35" stroke="#10b981" strokeOpacity="0.7" strokeWidth="1.6" />
-              <polygon points="120,41 114,32 126,32" fill="#10b981" fillOpacity="0.85" />
+            <svg viewBox="0 0 240 48" className="mx-auto h-12 w-full max-w-[260px]" aria-hidden="true">
+              <defs>
+                <filter id="feGlowGreen" x="-30%" y="-30%" width="160%" height="160%">
+                  <feGaussianBlur stdDeviation="2.5" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+              <line x1="120" y1="2" x2="120" y2="38" stroke="#10b981" strokeOpacity="0.28" strokeWidth="6" strokeLinecap="round" />
+              <line x1="120" y1="2" x2="120" y2="38" stroke="#34d399" strokeWidth="2.6" strokeLinecap="round" className={londonOpenLive ? 'fe-flow-line' : ''} filter="url(#feGlowGreen)" />
+              <polygon points="120,46 111,33 129,33" fill="#34d399" filter="url(#feGlowGreen)" />
             </svg>
 
-            <div
-              className={`border px-4 py-2.5 text-center ${
-                londonOpen
-                  ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
-                  : 'border-emerald-500/25 bg-emerald-500/5 text-emerald-300/70'
-              }`}
-            >
-              <div className="text-sm font-bold tracking-wider">LONDON</div>
-              <div className="font-mono text-[10px]">{londonOpen ? 'ACTIVE SESSION' : 'INACTIVE'}</div>
+            <div className={`fe-3d-plate fe-3d-green ${londonOpen ? 'fe-3d-plate-active fe-3d-green-active' : 'opacity-75'} px-4 py-3 text-center`}>
+              <div className="relative z-10">
+                <div className="text-base font-extrabold tracking-widest text-white drop-shadow">LONDON</div>
+                <div className="font-mono text-[10px] font-semibold tracking-wider text-emerald-100">
+                  {londonOpen ? '● ACTIVE SESSION' : 'INACTIVE'}
+                </div>
+              </div>
             </div>
 
-            <div className="mt-2 border border-[#363a45] bg-[#131722] px-3 py-2 text-center font-mono text-xs font-semibold tracking-wide text-slate-100">
-              ( EUR – GBP – CHF )
+            <div className="fe-3d-plate fe-3d-dark mt-2.5 px-3 py-2 text-center font-mono text-xs font-bold tracking-widest text-white">
+              <span className="relative z-10">( EUR – GBP – CHF )</span>
             </div>
 
-            <div className="mt-2 space-y-1.5">{renderPairChips(['EUR', 'GBP', 'CHF'])}</div>
+            <div className="mt-2.5 space-y-1.5">{renderPairChips(['EUR', 'GBP', 'CHF'])}</div>
           </div>
 
           {/* NEW YORK GROUP: NORTH AMERICA -> NEW YORK -> (USD - CAD) */}
           <div className="flex flex-col">
-            <div
-              className={`border px-3 py-2 text-center ${
-                nyOpenLive
-                  ? 'border-cyan-500/60 bg-cyan-500/10 text-cyan-200'
-                  : 'border-[#363a45] bg-[#242936] text-slate-300'
-              }`}
-            >
-              <div className="text-xs font-semibold tracking-wide">NORTH AMERICA</div>
-              <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-slate-100">
-                {nyClock.time}
-              </div>
-              <div className="font-mono text-[10px] text-slate-400">
-                {nyClock.zone} · {nyOpenLive ? 'OPEN' : 'CLOSED'}
+            <div className={`fe-3d-plate fe-3d-blue ${nyOpenLive ? 'fe-3d-plate-active fe-3d-blue-active' : 'opacity-75'} px-3 py-2.5 text-center`}>
+              <div className="relative z-10">
+                <div className="text-xs font-extrabold tracking-wider text-white drop-shadow">NORTH AMERICA</div>
+                <div className="mt-0.5 font-mono text-xs font-bold tabular-nums text-white/95">
+                  {formatClock(now, SESSION_ZONES['New York'].tz, use24h, true)}
+                </div>
+                <div className="font-mono text-[9px] font-semibold text-blue-100">
+                  {nyClock.zone} · {nyOpenLive ? 'OPEN' : 'CLOSED'}
+                </div>
               </div>
             </div>
 
-            <svg viewBox="0 0 240 42" className="mx-auto h-10 w-full max-w-[260px]" aria-hidden="true">
-              <line x1="120" y1="2" x2="120" y2="35" stroke="#f59e0b" strokeOpacity="0.7" strokeWidth="1.6" />
-              <polygon points="120,41 114,32 126,32" fill="#f59e0b" fillOpacity="0.85" />
+            <svg viewBox="0 0 240 48" className="mx-auto h-12 w-full max-w-[260px]" aria-hidden="true">
+              <defs>
+                <filter id="feGlowAmber" x="-30%" y="-30%" width="160%" height="160%">
+                  <feGaussianBlur stdDeviation="2.5" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+              <line x1="120" y1="2" x2="120" y2="38" stroke="#f59e0b" strokeOpacity="0.28" strokeWidth="6" strokeLinecap="round" />
+              <line x1="120" y1="2" x2="120" y2="38" stroke="#fbbf24" strokeWidth="2.6" strokeLinecap="round" className={nyOpenLive ? 'fe-flow-line' : ''} filter="url(#feGlowAmber)" />
+              <polygon points="120,46 111,33 129,33" fill="#fbbf24" filter="url(#feGlowAmber)" />
             </svg>
 
-            <div
-              className={`border px-4 py-2.5 text-center ${
-                nyOpen
-                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-200'
-                  : 'border-amber-500/25 bg-amber-500/5 text-amber-300/70'
-              }`}
-            >
-              <div className="text-sm font-bold tracking-wider">NEW YORK</div>
-              <div className="font-mono text-[10px]">{nyOpen ? 'ACTIVE SESSION' : 'INACTIVE'}</div>
+            <div className={`fe-3d-plate fe-3d-amber ${nyOpen ? 'fe-3d-plate-active fe-3d-amber-active' : 'opacity-75'} px-4 py-3 text-center`}>
+              <div className="relative z-10">
+                <div className="text-base font-extrabold tracking-widest text-white drop-shadow">NEW YORK</div>
+                <div className="font-mono text-[10px] font-semibold tracking-wider text-amber-100">
+                  {nyOpen ? '● ACTIVE SESSION' : 'INACTIVE'}
+                </div>
+              </div>
             </div>
 
-            <div className="mt-2 border border-[#363a45] bg-[#131722] px-3 py-2 text-center font-mono text-xs font-semibold tracking-wide text-slate-100">
-              ( USD – CAD )
+            <div className="fe-3d-plate fe-3d-dark mt-2.5 px-3 py-2 text-center font-mono text-xs font-bold tracking-widest text-white">
+              <span className="relative z-10">( USD – CAD )</span>
             </div>
 
-            <div className="mt-2 space-y-1.5">{renderPairChips(['USD', 'CAD'])}</div>
+            <div className="mt-2.5 space-y-1.5">{renderPairChips(['USD', 'CAD'])}</div>
           </div>
         </div>
       </div>
 
-      {/* DST vs Non-DST Seasonal Timing Matrix (aligned to user snapshot, real IANA DST math) */}
-      <div className="border border-[#2a2e39] bg-[#1e222d] p-5">
+      {/* DST vs Non-DST Seasonal Timing Matrix (3D beveled, converted dynamically to userTimeZone) */}
+      <div className="fe-3d-stage border border-[#2a2e39] bg-gradient-to-b from-[#1e2433] to-[#161a25] p-5">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[#2a2e39] pb-3">
           <div>
-            <h2 className="text-sm font-semibold text-slate-100">
+            <h2 className="text-sm font-bold text-slate-100">
               Seasonal Session Schedule — Daylight Saving Time (DST) vs Non-DST
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-400">
               Live IANA regime detection ({now.toISOString().slice(0, 10)}) · Viewing in{' '}
-              <span className="font-mono text-cyan-400">{activeDisplayLabel}</span> · Current time:{' '}
-              <span className="font-mono tabular-nums text-slate-200">{displayClock.time}</span>
+              <span className="font-mono text-cyan-300">{activeDisplayLabel}</span> · Current time:{' '}
+              <span className="font-mono tabular-nums text-white">{formatClock(now, activeDisplayTz, use24h, true)}</span>
             </p>
           </div>
-          <div className="flex items-center border border-[#363a45] bg-[#131722] font-mono text-[11px]">
-            {[
-              { id: 'Asia/Kolkata', label: 'IST +5:30' },
-              { id: systemTz, label: 'System Local' },
-              { id: 'UTC', label: 'UTC' },
-            ].map((opt) => (
-              <button
-                key={opt.label}
-                onClick={() => setSelectedTz(opt.id)}
-                className={`px-3 py-1.5 transition-colors ${
-                  selectedTz === opt.id
-                    ? 'bg-cyan-500/20 text-cyan-300'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+            <button
+              onClick={() => (externalResetAuto ? externalResetAuto() : setSelectedTz(detectedTz))}
+              className={`border px-3 py-1.5 transition-colors ${
+                isAutoTz
+                  ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-200'
+                  : 'border-[#363a45] bg-[#131722] text-slate-300 hover:border-cyan-400/60'
+              }`}
+            >
+              Auto Local ({detectedTz})
+            </button>
+            <button
+              onClick={() => setSelectedTz('UTC')}
+              className={`border px-3 py-1.5 transition-colors ${
+                selectedTz === 'UTC'
+                  ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-200'
+                  : 'border-[#363a45] bg-[#131722] text-slate-300 hover:border-cyan-400/60'
+              }`}
+            >
+              UTC
+            </button>
           </div>
         </div>
 
-        {/* Top DST regime banner */}
-        <div className="mb-4 flex flex-wrap items-center justify-center gap-3">
+        <div className="mb-5 flex flex-wrap items-center justify-center gap-3">
           <div
-            className={`border px-4 py-1.5 font-mono text-xs font-semibold tracking-wider ${
-              northernDstActive
-                ? 'border-cyan-500/70 bg-cyan-500/15 text-cyan-200'
-                : 'border-[#363a45] bg-[#131722] text-slate-400'
+            className={`fe-3d-plate px-4 py-1.5 font-mono text-xs font-bold tracking-wider ${
+              northernDstActive ? 'fe-3d-blue fe-3d-blue-active text-white' : 'fe-3d-muted text-slate-400'
             }`}
           >
-            DAYLIGHT SAVING TIME (MAR – NOV) · {northernDstActive ? 'ACTIVE NOW' : 'INACTIVE NOW'}
+            <span className="relative z-10">
+              DAYLIGHT SAVING TIME (MAR – NOV) · {northernDstActive ? 'ACTIVE NOW' : 'INACTIVE'}
+            </span>
           </div>
           <div
-            className={`border px-4 py-1.5 font-mono text-xs font-semibold tracking-wider ${
-              !northernDstActive
-                ? 'border-emerald-500/70 bg-emerald-500/15 text-emerald-200'
-                : 'border-[#363a45] bg-[#131722] text-slate-400'
+            className={`fe-3d-plate px-4 py-1.5 font-mono text-xs font-bold tracking-wider ${
+              !northernDstActive ? 'fe-3d-green fe-3d-green-active text-white' : 'fe-3d-muted text-slate-400'
             }`}
           >
-            NON-DST / STANDARD (NOV – MAR) · {!northernDstActive ? 'ACTIVE NOW' : 'INACTIVE NOW'}
+            <span className="relative z-10">
+              NON-DST / STANDARD (NOV – MAR) · {!northernDstActive ? 'ACTIVE NOW' : 'INACTIVE'}
+            </span>
           </div>
         </div>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           {/* ASIAN Column */}
           <div className="flex flex-col items-stretch">
-            <div className="border border-red-500/50 bg-red-500/15 px-4 py-2 text-center">
-              <div className="text-sm font-bold tracking-wider text-red-200">ASIAN</div>
-              <div className="font-mono text-[10px] text-red-300/80">
-                Tokyo (No DST · JST) · Sydney ({sydneyIsDst ? 'AEDT DST' : 'AEST Std'})
+            <div className={`fe-3d-plate fe-3d-red ${asianOpen ? 'fe-3d-plate-active fe-3d-red-active' : 'opacity-85'} px-4 py-2.5 text-center`}>
+              <div className="relative z-10">
+                <div className="text-sm font-extrabold tracking-widest text-white">ASIAN</div>
+                <div className="font-mono text-[10px] text-red-100">
+                  Tokyo (No DST · JST) · Sydney ({sydneyIsDst ? 'AEDT DST' : 'AEST Std'})
+                </div>
               </div>
             </div>
-
-            <svg viewBox="0 0 120 26" className="mx-auto h-6 w-24" aria-hidden="true">
-              <line x1="60" y1="0" x2="60" y2="19" stroke="#94a3b8" strokeOpacity="0.6" strokeWidth="1.6" />
-              <polygon points="60,25 55,17 65,17" fill="#94a3b8" fillOpacity="0.8" />
+            <svg viewBox="0 0 120 28" className="mx-auto h-7 w-24" aria-hidden="true">
+              <line x1="60" y1="0" x2="60" y2="21" stroke="#f87171" strokeWidth="2.4" className="fe-flow-line" />
+              <polygon points="60,27 54,18 66,18" fill="#f87171" />
             </svg>
-
-            <div
-              className={`border px-3 py-2.5 text-center ${
-                northernDstActive
-                  ? 'border-cyan-500/70 bg-cyan-500/10'
-                  : 'border-[#363a45] bg-[#131722]'
-              }`}
-            >
-              <div className="flex items-center justify-center gap-2 font-mono text-[10px] text-slate-400">
-                <span>DST Window (00:00–09:00 UTC)</span>
-                {northernDstActive && <span className="font-semibold text-cyan-400">LIVE</span>}
-              </div>
-              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-100">
-                {formatUtcWindowInTz(0, 9, activeDisplayTz, now)}
-              </div>
-              <div className="mt-0.5 font-mono text-[10px] text-slate-500">
-                Real Tokyo open all year (Japan has no DST)
+            <div className={`fe-3d-plate ${northernDstActive ? 'fe-3d-dark border-cyan-400/70' : 'fe-3d-muted'} px-3 py-2.5 text-center`}>
+              <div className="relative z-10">
+                <div className="flex items-center justify-center gap-2 font-mono text-[10px] text-slate-300">
+                  <span>Tokyo Window (00:00–09:00 UTC)</span>
+                  {northernDstActive && <span className="font-bold text-cyan-300">LIVE</span>}
+                </div>
+                <div className="mt-1 font-mono text-sm font-bold tabular-nums text-white">
+                  {formatUtcWindowInTz(0, 9, activeDisplayTz, now, use24h)}
+                </div>
+                <div className="mt-0.5 font-mono text-[10px] text-slate-400">Japan does not observe DST</div>
               </div>
             </div>
-
-            <svg viewBox="0 0 120 34" className="mx-auto h-8 w-24" aria-hidden="true">
-              <line x1="60" y1="0" x2="60" y2="27" stroke="#94a3b8" strokeOpacity="0.6" strokeWidth="1.6" />
-              <polygon points="60,33 55,25 65,25" fill="#94a3b8" fillOpacity="0.8" />
+            <svg viewBox="0 0 120 28" className="mx-auto h-7 w-24" aria-hidden="true">
+              <line x1="60" y1="0" x2="60" y2="21" stroke="#94a3b8" strokeOpacity="0.6" strokeWidth="2" />
+              <polygon points="60,27 54,18 66,18" fill="#94a3b8" />
             </svg>
-
-            <div
-              className={`border px-3 py-2.5 text-center ${
-                !northernDstActive
-                  ? 'border-emerald-500/60 bg-emerald-500/10'
-                  : 'border-[#363a45] bg-[#131722]'
-              }`}
-            >
-              <div className="flex items-center justify-center gap-2 font-mono text-[10px] text-slate-400">
-                <span>Non-DST Chart Window (01:00–10:00 UTC)</span>
-                {!northernDstActive && <span className="font-semibold text-amber-400">REF</span>}
-              </div>
-              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-100">
-                {formatUtcWindowInTz(1, 10, activeDisplayTz, now)}
-              </div>
-              <div className="mt-0.5 font-mono text-[10px] text-slate-500">
-                Sydney real open: {formatUtcWindowInTz(sydneyIsDst ? 21 : 22, sydneyIsDst ? 6 : 7, activeDisplayTz, now)}
+            <div className={`fe-3d-plate ${!northernDstActive ? 'fe-3d-dark border-emerald-400/60' : 'fe-3d-muted'} px-3 py-2.5 text-center`}>
+              <div className="relative z-10">
+                <div className="flex items-center justify-center gap-2 font-mono text-[10px] text-slate-300">
+                  <span>Sydney Local ({sydneyIsDst ? '21:00–06:00' : '22:00–07:00'} UTC)</span>
+                  {!northernDstActive && <span className="font-bold text-emerald-300">REF</span>}
+                </div>
+                <div className="mt-1 font-mono text-sm font-bold tabular-nums text-white">
+                  {formatUtcWindowInTz(sydneyIsDst ? 21 : 22, sydneyIsDst ? 6 : 7, activeDisplayTz, now, use24h)}
+                </div>
+                <div className="mt-0.5 font-mono text-[10px] text-slate-400">Auto-shifted for Southern Hemisphere DST</div>
               </div>
             </div>
           </div>
 
           {/* LONDON Column */}
           <div className="flex flex-col items-stretch">
-            <div className="border border-emerald-500/50 bg-emerald-500/15 px-4 py-2 text-center">
-              <div className="text-sm font-bold tracking-wider text-emerald-200">LONDON</div>
-              <div className="font-mono text-[10px] text-emerald-300/80">
-                Europe/London · Live: {londonIsDst ? 'BST (UTC+1 · DST)' : 'GMT (UTC+0 · Non-DST)'}
+            <div className={`fe-3d-plate fe-3d-green ${londonOpen ? 'fe-3d-plate-active fe-3d-green-active' : 'opacity-85'} px-4 py-2.5 text-center`}>
+              <div className="relative z-10">
+                <div className="text-sm font-extrabold tracking-widest text-white">LONDON</div>
+                <div className="font-mono text-[10px] text-emerald-100">
+                  Europe/London · Live: {londonIsDst ? 'BST (DST)' : 'GMT (Std)'}
+                </div>
               </div>
             </div>
-
-            <svg viewBox="0 0 120 26" className="mx-auto h-6 w-24" aria-hidden="true">
-              <line x1="60" y1="0" x2="60" y2="19" stroke="#10b981" strokeOpacity="0.7" strokeWidth="1.6" />
-              <polygon points="60,25 55,17 65,17" fill="#10b981" fillOpacity="0.85" />
+            <svg viewBox="0 0 120 28" className="mx-auto h-7 w-24" aria-hidden="true">
+              <line x1="60" y1="0" x2="60" y2="21" stroke="#34d399" strokeWidth="2.4" className="fe-flow-line" />
+              <polygon points="60,27 54,18 66,18" fill="#34d399" />
             </svg>
-
-            <div
-              className={`border px-3 py-2.5 text-center ${
-                londonIsDst
-                  ? 'border-cyan-500/70 bg-cyan-500/10'
-                  : 'border-[#363a45] bg-[#131722]'
-              }`}
-            >
-              <div className="flex items-center justify-center gap-2 font-mono text-[10px] text-slate-400">
-                <span>BST / DST (07:00–16:00 UTC)</span>
-                {londonIsDst && <span className="font-semibold text-cyan-400">LIVE</span>}
-              </div>
-              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-100">
-                {formatUtcWindowInTz(7, 16, activeDisplayTz, now)}
-              </div>
-              <div className="mt-0.5 font-mono text-[10px] text-slate-500">
-                08:00–17:00 BST (Mar–Oct)
+            <div className={`fe-3d-plate ${londonIsDst ? 'fe-3d-dark border-cyan-400/70' : 'fe-3d-muted'} px-3 py-2.5 text-center`}>
+              <div className="relative z-10">
+                <div className="flex items-center justify-center gap-2 font-mono text-[10px] text-slate-300">
+                  <span>BST / DST (07:00–16:00 UTC)</span>
+                  {londonIsDst && <span className="font-bold text-cyan-300">LIVE</span>}
+                </div>
+                <div className="mt-1 font-mono text-sm font-bold tabular-nums text-white">
+                  {formatUtcWindowInTz(7, 16, activeDisplayTz, now, use24h)}
+                </div>
+                <div className="mt-0.5 font-mono text-[10px] text-slate-400">08:00–17:00 BST (Mar–Oct)</div>
               </div>
             </div>
-
-            <div className="mx-auto my-1.5 border border-[#363a45] bg-[#131722] px-2.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-slate-300">
-              NON DST (NOV – MAR)
+            <div className="fe-3d-plate fe-3d-dark mx-auto my-2 px-3 py-0.5 font-mono text-[10px] font-bold tracking-wider text-slate-200">
+              <span className="relative z-10">NON-DST (OCT – MAR)</span>
             </div>
-
-            <svg viewBox="0 0 120 18" className="mx-auto h-4 w-24" aria-hidden="true">
-              <line x1="60" y1="0" x2="60" y2="12" stroke="#10b981" strokeOpacity="0.7" strokeWidth="1.6" />
-              <polygon points="60,17 55,10 65,10" fill="#10b981" fillOpacity="0.85" />
-            </svg>
-
-            <div
-              className={`border px-3 py-2.5 text-center ${
-                !londonIsDst
-                  ? 'border-emerald-500/70 bg-emerald-500/10'
-                  : 'border-[#363a45] bg-[#131722]'
-              }`}
-            >
-              <div className="flex items-center justify-center gap-2 font-mono text-[10px] text-slate-400">
-                <span>GMT / Non-DST (08:00–17:00 UTC)</span>
-                {!londonIsDst && <span className="font-semibold text-emerald-400">ACTIVE</span>}
-              </div>
-              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-100">
-                {formatUtcWindowInTz(8, 17, activeDisplayTz, now)}
-              </div>
-              <div className="mt-0.5 font-mono text-[10px] text-slate-500">
-                08:00–17:00 GMT (Oct–Mar)
+            <div className={`fe-3d-plate ${!londonIsDst ? 'fe-3d-dark border-emerald-400/70' : 'fe-3d-muted'} px-3 py-2.5 text-center`}>
+              <div className="relative z-10">
+                <div className="flex items-center justify-center gap-2 font-mono text-[10px] text-slate-300">
+                  <span>GMT / Std (08:00–17:00 UTC)</span>
+                  {!londonIsDst && <span className="font-bold text-emerald-300">ACTIVE</span>}
+                </div>
+                <div className="mt-1 font-mono text-sm font-bold tabular-nums text-white">
+                  {formatUtcWindowInTz(8, 17, activeDisplayTz, now, use24h)}
+                </div>
+                <div className="mt-0.5 font-mono text-[10px] text-slate-400">08:00–17:00 GMT (Oct–Mar)</div>
               </div>
             </div>
           </div>
 
           {/* NEW YORK Column */}
           <div className="flex flex-col items-stretch">
-            <div className="border border-amber-500/50 bg-amber-500/15 px-4 py-2 text-center">
-              <div className="text-sm font-bold tracking-wider text-amber-200">NEW YORK</div>
-              <div className="font-mono text-[10px] text-amber-300/80">
-                America/New_York · Live: {nyIsDst ? 'EDT (UTC-4 · DST)' : 'EST (UTC-5 · Non-DST)'}
+            <div className={`fe-3d-plate fe-3d-amber ${nyOpen ? 'fe-3d-plate-active fe-3d-amber-active' : 'opacity-85'} px-4 py-2.5 text-center`}>
+              <div className="relative z-10">
+                <div className="text-sm font-extrabold tracking-widest text-white">NEW YORK</div>
+                <div className="font-mono text-[10px] text-amber-100">
+                  America/New_York · Live: {nyIsDst ? 'EDT (DST)' : 'EST (Std)'}
+                </div>
               </div>
             </div>
-
-            <svg viewBox="0 0 120 26" className="mx-auto h-6 w-24" aria-hidden="true">
-              <line x1="60" y1="0" x2="60" y2="19" stroke="#f59e0b" strokeOpacity="0.7" strokeWidth="1.6" />
-              <polygon points="60,25 55,17 65,17" fill="#f59e0b" fillOpacity="0.85" />
+            <svg viewBox="0 0 120 28" className="mx-auto h-7 w-24" aria-hidden="true">
+              <line x1="60" y1="0" x2="60" y2="21" stroke="#fbbf24" strokeWidth="2.4" className="fe-flow-line" />
+              <polygon points="60,27 54,18 66,18" fill="#fbbf24" />
             </svg>
-
-            <div
-              className={`border px-3 py-2.5 text-center ${
-                nyIsDst
-                  ? 'border-cyan-500/70 bg-cyan-500/10'
-                  : 'border-[#363a45] bg-[#131722]'
-              }`}
-            >
-              <div className="flex items-center justify-center gap-2 font-mono text-[10px] text-slate-400">
-                <span>EDT / DST (12:00–21:00 UTC)</span>
-                {nyIsDst && <span className="font-semibold text-cyan-400">LIVE</span>}
-              </div>
-              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-100">
-                {formatUtcWindowInTz(12, 21, activeDisplayTz, now)}
-              </div>
-              <div className="mt-0.5 font-mono text-[10px] text-slate-500">
-                08:00–17:00 EDT (Mar–Nov)
+            <div className={`fe-3d-plate ${nyIsDst ? 'fe-3d-dark border-cyan-400/70' : 'fe-3d-muted'} px-3 py-2.5 text-center`}>
+              <div className="relative z-10">
+                <div className="flex items-center justify-center gap-2 font-mono text-[10px] text-slate-300">
+                  <span>EDT / DST (12:00–21:00 UTC)</span>
+                  {nyIsDst && <span className="font-bold text-cyan-300">LIVE</span>}
+                </div>
+                <div className="mt-1 font-mono text-sm font-bold tabular-nums text-white">
+                  {formatUtcWindowInTz(12, 21, activeDisplayTz, now, use24h)}
+                </div>
+                <div className="mt-0.5 font-mono text-[10px] text-slate-400">08:00–17:00 EDT (Mar–Nov)</div>
               </div>
             </div>
-
-            <svg viewBox="0 0 120 34" className="mx-auto h-8 w-24" aria-hidden="true">
-              <line x1="60" y1="0" x2="60" y2="27" stroke="#f59e0b" strokeOpacity="0.7" strokeWidth="1.6" />
-              <polygon points="60,33 55,25 65,25" fill="#f59e0b" fillOpacity="0.85" />
+            <svg viewBox="0 0 120 28" className="mx-auto h-7 w-24" aria-hidden="true">
+              <line x1="60" y1="0" x2="60" y2="21" stroke="#fbbf24" strokeOpacity="0.6" strokeWidth="2" />
+              <polygon points="60,27 54,18 66,18" fill="#fbbf24" />
             </svg>
-
-            <div
-              className={`border px-3 py-2.5 text-center ${
-                !nyIsDst
-                  ? 'border-emerald-500/70 bg-emerald-500/10'
-                  : 'border-[#363a45] bg-[#131722]'
-              }`}
-            >
-              <div className="flex items-center justify-center gap-2 font-mono text-[10px] text-slate-400">
-                <span>EST / Non-DST (13:00–22:00 UTC)</span>
-                {!nyIsDst && <span className="font-semibold text-emerald-400">ACTIVE</span>}
-              </div>
-              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-100">
-                {formatUtcWindowInTz(13, 22, activeDisplayTz, now)}
-              </div>
-              <div className="mt-0.5 font-mono text-[10px] text-slate-500">
-                08:00–17:00 EST (Nov–Mar)
+            <div className={`fe-3d-plate ${!nyIsDst ? 'fe-3d-dark border-emerald-400/70' : 'fe-3d-muted'} px-3 py-2.5 text-center`}>
+              <div className="relative z-10">
+                <div className="flex items-center justify-center gap-2 font-mono text-[10px] text-slate-300">
+                  <span>EST / Std (13:00–22:00 UTC)</span>
+                  {!nyIsDst && <span className="font-bold text-emerald-300">ACTIVE</span>}
+                </div>
+                <div className="mt-1 font-mono text-sm font-bold tabular-nums text-white">
+                  {formatUtcWindowInTz(13, 22, activeDisplayTz, now, use24h)}
+                </div>
+                <div className="mt-0.5 font-mono text-[10px] text-slate-400">08:00–17:00 EST (Nov–Mar)</div>
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Kill Zones (SMC / ICT Peak Volatility Windows — Live DST-Aware) */}
-      <div className="border border-[#2a2e39] bg-[#1e222d] p-5">
+      {/* Kill Zones — Realistic 3D SMC / ICT Peak Activity Windows */}
+      <div className="fe-3d-stage border border-[#2a2e39] bg-gradient-to-b from-[#1e2433] to-[#161a25] p-5">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[#2a2e39] pb-3">
           <div>
-            <h2 className="text-sm font-semibold text-slate-100">
+            <h2 className="text-sm font-bold text-slate-100">
               Kill Zones — SMC &amp; ICT Peak Activity Windows
             </h2>
-            <p className="text-xs text-slate-500">
-              High-liquidity, high-volatility windows (2–3 hr) followed by SMC &amp; ICT traders. Automatically shifted for live DST/Non-DST in{' '}
-              <span className="font-mono text-cyan-400">{activeDisplayLabel}</span>.
+            <p className="text-xs text-slate-400">
+              High-activity 2–3 hour windows automatically shifted for live DST/Non-DST in{' '}
+              <span className="font-mono text-cyan-300">{activeDisplayLabel}</span>.
             </p>
           </div>
-          <span className="font-mono text-[11px] tabular-nums text-slate-400">
-            Live {displayClock.time} {displayClock.zone}
+          <span className="font-mono text-xs font-bold tabular-nums text-cyan-300">
+            {formatClock(now, activeDisplayTz, use24h, true)} {displayClock.zone}
           </span>
         </div>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           {computeKillZones(now).map((kz) => {
-            const colorMap = {
-              red: {
-                header: 'border-red-500/50 bg-red-500/15 text-red-200',
-                arrow: '#f87171',
-                activeBox: 'border-red-500/70 bg-red-500/10',
-              },
-              emerald: {
-                header: 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200',
-                arrow: '#10b981',
-                activeBox: 'border-emerald-500/70 bg-emerald-500/10',
-              },
-              amber: {
-                header: 'border-amber-500/50 bg-amber-500/15 text-amber-200',
-                arrow: '#f59e0b',
-                activeBox: 'border-amber-500/70 bg-amber-500/10',
-              },
+            const theme = {
+              red: { header: 'fe-3d-red', active: 'fe-3d-red-active', arrow: '#f87171', border: 'border-red-400/70' },
+              emerald: { header: 'fe-3d-green', active: 'fe-3d-green-active', arrow: '#34d399', border: 'border-emerald-400/70' },
+              amber: { header: 'fe-3d-amber', active: 'fe-3d-amber-active', arrow: '#fbbf24', border: 'border-amber-400/70' },
             }[kz.accent];
 
             const isAsian = kz.id === 'asian';
-            const liveWindowLabel = formatUtcWindowInTz(kz.openUtcHour, kz.closeUtcHour, activeDisplayTz, now);
-            const dstRefLabel = formatUtcWindowInTz(kz.dstOpenUtcHour, kz.dstCloseUtcHour, activeDisplayTz, now);
-            const nonDstRefLabel = formatUtcWindowInTz(kz.nonDstOpenUtcHour, kz.nonDstCloseUtcHour, activeDisplayTz, now);
+            const liveWindowLabel = formatUtcWindowInTz(kz.openUtcHour, kz.closeUtcHour, activeDisplayTz, now, use24h);
+            const dstRefLabel = formatUtcWindowInTz(kz.dstOpenUtcHour, kz.dstCloseUtcHour, activeDisplayTz, now, use24h);
+            const nonDstRefLabel = formatUtcWindowInTz(kz.nonDstOpenUtcHour, kz.nonDstCloseUtcHour, activeDisplayTz, now, use24h);
 
             return (
               <div key={kz.id} className="flex flex-col items-stretch">
-                <div className={`border px-4 py-2 text-center ${colorMap.header}`}>
-                  <div className="text-sm font-bold tracking-wider">{kz.label}</div>
-                  <div className="font-mono text-[10px] opacity-80">
-                    {kz.durationLabel} · {kz.currencies}
+                <div className={`fe-3d-plate ${theme.header} ${kz.active ? `fe-3d-plate-active ${theme.active}` : 'opacity-85'} px-4 py-2.5 text-center`}>
+                  <div className="relative z-10">
+                    <div className="text-base font-extrabold tracking-widest text-white drop-shadow">{kz.label}</div>
+                    <div className="font-mono text-[10px] font-semibold text-white/90">
+                      {kz.durationLabel} · {kz.currencies}
+                    </div>
                   </div>
                 </div>
 
-                <svg viewBox="0 0 120 30" className="mx-auto h-7 w-24" aria-hidden="true">
-                  <line x1="60" y1="0" x2="60" y2="23" stroke={colorMap.arrow} strokeOpacity="0.7" strokeWidth="1.6" />
-                  <polygon points="60,29 55,21 65,21" fill={colorMap.arrow} fillOpacity="0.85" />
+                <svg viewBox="0 0 120 34" className="mx-auto h-8 w-24" aria-hidden="true">
+                  <line x1="60" y1="0" x2="60" y2="26" stroke={theme.arrow} strokeOpacity="0.28" strokeWidth="6" />
+                  <line x1="60" y1="0" x2="60" y2="26" stroke={theme.arrow} strokeWidth="2.4" className={kz.active ? 'fe-flow-line' : ''} />
+                  <polygon points="60,33 53,23 67,23" fill={theme.arrow} />
                 </svg>
 
-                <div
-                  className={`border px-4 py-3 text-center ${
-                    kz.active ? colorMap.activeBox : 'border-[#363a45] bg-[#131722]'
-                  }`}
-                >
-                  <div className="flex items-center justify-center gap-2 font-mono text-[10px]">
-                    <span className={kz.active ? 'font-semibold text-emerald-400' : 'text-slate-400'}>
-                      {kz.active ? 'KILL ZONE ACTIVE NOW' : 'INACTIVE'}
-                    </span>
-                    <span className="text-slate-600">·</span>
-                    <span className="text-slate-400">{kz.countdownLabel}</span>
-                  </div>
-                  <div className="mt-1.5 font-mono text-base font-semibold tabular-nums text-slate-100">
-                    {liveWindowLabel}
-                  </div>
-                  <div className="mt-1 font-mono text-[10px] text-cyan-400">
-                    {String(kz.openUtcHour).padStart(2, '0')}:00–{String(kz.closeUtcHour).padStart(2, '0')}:00 UTC ({isAsian ? 'JST fixed' : kz.isDst ? 'DST active' : 'Non-DST active'})
-                  </div>
-                  <div className="mt-2 flex items-center justify-center gap-3 border-t border-[#2a2e39] pt-2 font-mono text-[10px] text-slate-500">
-                    <span>DST: {dstRefLabel}</span>
-                    <span>·</span>
-                    <span>Non-DST: {nonDstRefLabel}</span>
+                <div className={`fe-3d-plate ${kz.active ? `fe-3d-dark ${theme.border}` : 'fe-3d-muted'} px-4 py-3 text-center`}>
+                  <div className="relative z-10">
+                    <div className="flex items-center justify-center gap-2 font-mono text-[10px]">
+                      <span className={kz.active ? 'font-bold text-emerald-300' : 'text-slate-400'}>
+                        {kz.active ? '● KILL ZONE ACTIVE' : 'INACTIVE'}
+                      </span>
+                      <span className="text-slate-600">·</span>
+                      <span className="text-slate-300">{kz.countdownLabel}</span>
+                    </div>
+                    <div className="mt-1.5 font-mono text-base font-bold tabular-nums text-white">
+                      {liveWindowLabel}
+                    </div>
+                    <div className="mt-1 font-mono text-[10px] text-cyan-300">
+                      {String(kz.openUtcHour).padStart(2, '0')}:00–{String(kz.closeUtcHour).padStart(2, '0')}:00 UTC ({isAsian ? 'JST fixed' : kz.isDst ? 'DST active' : 'Non-DST active'})
+                    </div>
+                    <div className="mt-2 flex items-center justify-center gap-2 border-t border-[#2a2e39] pt-2 font-mono text-[9px] text-slate-400">
+                      <span>DST: {dstRefLabel}</span>
+                      <span>·</span>
+                      <span>Std: {nonDstRefLabel}</span>
+                    </div>
                   </div>
                 </div>
-                <div className="mt-2 border border-[#363a45] bg-[#131722] px-3 py-2 text-center font-mono text-xs font-semibold tracking-wider text-slate-100">
-                  ( {kz.id === 'asian' ? 'AUD – NZD – JPY' : kz.id === 'london' ? 'EUR – GBP – CHF' : 'USD – CAD'} )
+                <div className="fe-3d-plate fe-3d-dark mt-2.5 px-3 py-2 text-center font-mono text-xs font-bold tracking-widest text-white">
+                  <span className="relative z-10">
+                    ( {kz.id === 'asian' ? 'AUD – NZD – JPY' : kz.id === 'london' ? 'EUR – GBP – CHF' : 'USD – CAD'} )
+                  </span>
                 </div>
               </div>
             );
           })}
         </div>
-        <div className="mt-4 border-t border-[#2a2e39] pt-2.5 text-[11px] text-slate-500">
-          Note: Snapshot values (<span className="font-mono text-slate-400">05:30AM–7:30AM</span>, <span className="font-mono text-slate-400">12:30PM–3:30PM</span>, <span className="font-mono text-slate-400">05:30PM–8:30PM</span> IST) correspond to Daylight Saving Time (Mar–Nov). During Northern Hemisphere Non-DST (Nov–Mar), London shifts to <span className="font-mono text-slate-400">01:30PM–4:30PM IST</span> and New York shifts to <span className="font-mono text-slate-400">06:30PM–9:30PM IST</span>. Japan has no DST, so the true Tokyo open Kill Zone remains <span className="font-mono text-slate-400">00:00–02:00 UTC</span> year-round.
-        </div>
       </div>
 
       {/* Overlap monitor */}
-      <div className="grid grid-cols-1 gap-px border border-[#2a2e39] bg-[#2a2e39] md:grid-cols-3">
+      <div className="fe-3d-stage grid grid-cols-1 gap-3 md:grid-cols-3">
         {overlaps.map((ov) => (
-          <div key={ov.name} className="bg-[#1e222d] px-4 py-3 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-slate-200">{ov.name}</span>
-              <span className={`font-mono text-[11px] font-semibold ${ov.active ? 'text-emerald-400' : 'text-slate-500'}`}>
-                {ov.active ? 'ACTIVE' : 'OFF'}
-              </span>
+          <div key={ov.name} className={`fe-3d-plate px-4 py-3 text-xs ${ov.active ? 'fe-3d-dark border-emerald-400/60' : 'fe-3d-muted'}`}>
+            <div className="relative z-10">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-100">{ov.name}</span>
+                <span className={`font-mono text-[10px] font-bold ${ov.active ? 'text-emerald-300' : 'text-slate-500'}`}>
+                  {ov.active ? '● ACTIVE' : 'OFF'}
+                </span>
+              </div>
+              <div className="mt-1 font-mono text-[11px] text-cyan-300">{ov.window}</div>
+              <div className="mt-1 text-[11px] text-slate-400">{ov.note}</div>
             </div>
-            <div className="mt-1 font-mono text-[11px] text-cyan-400">{ov.window}</div>
-            <div className="mt-1 text-[11px] text-slate-500">{ov.note}</div>
           </div>
         ))}
+      </div>
+
+      {/* Separate Instrument Trading Calendars (OTC FX vs Broker XAUUSD vs COMEX GC=F vs US Equities) */}
+      <div className="border border-[#2a2e39] bg-[#1e222d] p-5">
+        <div className="mb-3 border-b border-[#2a2e39] pb-2.5">
+          <h2 className="text-sm font-bold text-slate-100">Instrument Trading Calendars (OTC vs Regulated Exchanges)</h2>
+          <p className="text-xs text-slate-400">
+            Decentralized Spot FX liquidity sessions are kept strictly separate from regulated exchange schedules, maintenance breaks, holidays, and early closes.
+          </p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] text-left text-xs">
+            <thead>
+              <tr className="border-b border-[#2a2e39] font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                <th className="py-2 pr-3">Instrument / Venue</th>
+                <th className="py-2 pr-3">Live Status</th>
+                <th className="py-2 pr-3">Daily Break / Hours</th>
+                <th className="py-2">Schedule Note</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#2a2e39]/70">
+              {calendarRows.map((row) => (
+                <tr key={row.exchangeLabel} className="hover:bg-[#242936]/50">
+                  <td className="py-2.5 pr-3 font-semibold text-slate-100">{row.exchangeLabel}</td>
+                  <td className="py-2.5 pr-3 font-mono text-[11px] font-bold">
+                    <span
+                      className={
+                        row.state === 'OPEN' || row.state === 'EARLY_CLOSE_ACTIVE'
+                          ? 'text-emerald-400'
+                          : row.state === 'MAINTENANCE_BREAK'
+                          ? 'text-amber-400'
+                          : 'text-red-400'
+                      }
+                    >
+                      {row.state.replace(/_/g, ' ')}
+                    </span>
+                  </td>
+                  <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-300">{row.dailyBreakNote}</td>
+                  <td className="py-2.5 text-[11px] text-slate-400">{row.reason}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Real-Data Historical Session Intelligence Analytics */}
+      <div className="border border-[#2a2e39] bg-[#1e222d] p-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#2a2e39] pb-2.5">
+          <div>
+            <h2 className="text-sm font-bold text-slate-100">
+              Historical Session Intelligence — {symbol} {timeframe}
+            </h2>
+            <p className="text-xs text-slate-400">
+              Computed strictly from persisted real market bars (DST-aware IANA bucketing). No fabricated volatility or win-rate figures.
+            </p>
+          </div>
+          {analytics && (
+            <span className="font-mono text-[10px] text-cyan-300">
+              {analytics.totalBars} real bars · {analytics.totalTrades} baseline trades · {analytics.dataStatus}
+            </span>
+          )}
+        </div>
+
+        {analyticsBusy && <div className="py-4 text-xs text-slate-400">Computing session metrics from real historical bars...</div>}
+        {analyticsError && <div className="border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">{analyticsError}</div>}
+
+        {analytics && !analyticsBusy && (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[920px] text-left font-mono text-[11px] tabular-nums">
+                <thead>
+                  <tr className="border-b border-[#2a2e39] text-[10px] uppercase tracking-wider text-slate-400">
+                    <th className="py-2 pr-3 font-sans">Session</th>
+                    <th className="py-2 pr-3">Bars (n)</th>
+                    <th className="py-2 pr-3">Avg ATR</th>
+                    <th className="py-2 pr-3">Avg Range</th>
+                    <th className="py-2 pr-3">Realized Vol/yr</th>
+                    <th className="py-2 pr-3">Avg Spread</th>
+                    <th className="py-2 pr-3">Trades / Freq</th>
+                    <th className="py-2 pr-3">Win Rate (95% CI)</th>
+                    <th className="py-2 pr-3">Net Exp.</th>
+                    <th className="py-2">Max DD</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#2a2e39]/70">
+                  {analytics.sessions.map((s) => (
+                    <tr key={s.session} className="hover:bg-[#242936]/60">
+                      <td className="py-2.5 pr-3 font-sans font-semibold text-slate-100">
+                        {s.session}
+                        {s.activityRank === 1 && (
+                          <span className="ml-2 font-mono text-[9px] font-bold text-amber-300">MOST ACTIVE</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 pr-3 text-slate-300">{s.sampleBars}</td>
+                      <td className="py-2.5 pr-3 text-slate-200">{s.avgAtrPips !== null ? `${s.avgAtrPips.toFixed(1)}p` : '—'}</td>
+                      <td className="py-2.5 pr-3 text-cyan-300">{s.avgRangePips !== null ? `${s.avgRangePips.toFixed(1)}p` : '—'}</td>
+                      <td className="py-2.5 pr-3 text-slate-200">
+                        {s.avgRealizedVolAnnualizedPct !== null ? `${s.avgRealizedVolAnnualizedPct.toFixed(1)}%` : '—'}
+                      </td>
+                      <td className="py-2.5 pr-3 text-slate-300">
+                        {s.avgSpreadPips !== null ? `${s.avgSpreadPips.toFixed(1)}p` : '—'}
+                        {s.spreadIsFixedAssumption && <span className="ml-1 text-[9px] text-amber-400" title="Configured fixed spread assumption">*</span>}
+                      </td>
+                      <td className="py-2.5 pr-3 text-slate-300">
+                        {s.tradeCount} {s.tradeFrequencyPer100Bars !== null ? `(${s.tradeFrequencyPer100Bars.toFixed(1)}%)` : ''}
+                      </td>
+                      <td className="py-2.5 pr-3 text-slate-200">
+                        {s.winRatePct !== null ? `${s.winRatePct.toFixed(1)}% [${s.winRateCiLowPct?.toFixed(0)}–${s.winRateCiHighPct?.toFixed(0)}%]` : '—'}
+                      </td>
+                      <td className={`py-2.5 pr-3 font-semibold ${(s.netExpectancyUsd ?? 0) > 0 ? 'text-emerald-400' : (s.netExpectancyUsd ?? 0) < 0 ? 'text-red-400' : 'text-slate-400'}`}>
+                        {s.netExpectancyUsd !== null ? `$${s.netExpectancyUsd.toFixed(0)}` : '—'}
+                      </td>
+                      <td className="py-2.5 text-red-300">
+                        {s.maxDrawdownPct !== null ? `${s.maxDrawdownPct.toFixed(2)}%` : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-3 border-t border-[#2a2e39] pt-2 text-[11px] text-slate-500">
+              {analytics.disclaimer}
+              {analytics.hasZeroSpreadVariance && (
+                <span className="ml-1 text-amber-400/90">
+                  * Spread reflects a configured fixed assumption because live bid/ask quotes are unavailable on the chart API.
+                </span>
+              )}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

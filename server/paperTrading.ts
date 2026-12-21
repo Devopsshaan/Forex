@@ -76,6 +76,7 @@ export function placePaperOrder(params: {
   requestedLots?: number;
   strategyId: StrategyId;
   isSyntheticPrice: boolean;
+  dataAgeSeconds?: number;
   isMartingaleAttempt?: boolean;
 }): { ok: boolean; riskCheck: RiskCheckResult; position?: PaperPosition } {
   const instruments = listInstruments();
@@ -87,7 +88,7 @@ export function placePaperOrder(params: {
   const risk = getRiskConfig();
   const snap = getPaperAccountSnapshot();
 
-  // Paper mode uses acknowledged historical/synthetic snapshot (dataAgeSeconds=0 only for explicit paper simulation)
+  // Pass real feed staleness age to the independent risk engine (never silently bypass with hardcoded 0)
   const riskCheck = evaluateRiskOrder(
     {
       symbol: inst.symbol,
@@ -96,7 +97,7 @@ export function placePaperOrder(params: {
       stopLoss: params.stopLoss,
       takeProfit: params.takeProfit,
       currentSpreadPips: params.spreadPips,
-      dataAgeSeconds: 0,
+      dataAgeSeconds: typeof params.dataAgeSeconds === 'number' && Number.isFinite(params.dataAgeSeconds) ? Math.max(0, params.dataAgeSeconds) : 0,
       requestedLots: params.requestedLots,
       isMartingaleAttempt: params.isMartingaleAttempt,
     },
@@ -134,7 +135,7 @@ export function placePaperOrder(params: {
     takeProfit: Number(params.takeProfit.toFixed(inst.digits)),
     strategyId: params.strategyId,
     openedAt: new Date().toISOString(),
-    floatingPnl: Number((-commissionCost - spreadCost * 0.5).toFixed(2)),
+    floatingPnl: Number((-commissionCost - spreadCost * 0.5 - slippageCost).toFixed(2)),
     spreadCost,
     commissionCost,
     slippageCost,
@@ -165,7 +166,9 @@ export function closePaperPosition(
   const slippage = slippagePips * inst.pipSize;
   const exitPrice = pos.direction === 'LONG' ? exitMidPrice - halfSpread - slippage : exitMidPrice + halfSpread + slippage;
   const diff = pos.direction === 'LONG' ? exitPrice - pos.entryPrice : pos.entryPrice - exitPrice;
-  const grossPnl = diff * pos.lots * inst.contractSize * calcUsdConversion(inst, exitPrice);
+  const conv = calcUsdConversion(inst, exitPrice);
+  const grossPnl = diff * pos.lots * inst.contractSize * conv;
+  const exitSlippageCost = Number((slippage * pos.lots * inst.contractSize * conv).toFixed(2));
   const netPnl = grossPnl - pos.commissionCost;
 
   const historyItem: PaperTradeHistoryItem = {
@@ -183,7 +186,7 @@ export function closePaperPosition(
     grossPnl: Number(grossPnl.toFixed(2)),
     spreadCost: pos.spreadCost,
     commissionCost: pos.commissionCost,
-    slippageCost: pos.slippageCost,
+    slippageCost: Number((pos.slippageCost + exitSlippageCost).toFixed(2)),
     netPnl: Number(netPnl.toFixed(2)),
     exitReason,
     isSyntheticPrice: pos.isSyntheticPrice,

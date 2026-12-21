@@ -30,6 +30,8 @@ import type {
   Timeframe,
 } from './shared/types.ts';
 import { api, statusColorClass, type OverviewResponse } from './lib/api.ts';
+import { detectSystemTimeZone, isValidIanaTimeZone } from './shared/marketClock.ts';
+import { GlobalClockBar } from './components/GlobalClockBar.tsx';
 import {
   HeatmapView,
   MarketDataView,
@@ -134,6 +136,80 @@ export default function App() {
   const [syncBusy, setSyncBusy] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
+  // Global OS/browser IANA timezone state (NEVER hardcoded to any country)
+  const [now, setNow] = useState<Date>(() => new Date());
+  const [systemTimeZone, setSystemTimeZone] = useState<string>(() => detectSystemTimeZone());
+  const [manualTz, setManualTz] = useState<string | null>(() => {
+    try {
+      const saved = window.localStorage.getItem('fe_manual_tz');
+      return saved && isValidIanaTimeZone(saved) ? saved : null;
+    } catch {
+      return null;
+    }
+  });
+  const [use24h, setUse24h] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('fe_use_24h') !== '0';
+    } catch {
+      return true;
+    }
+  });
+
+  const userTimeZone = manualTz ?? systemTimeZone;
+  const isAutoTz = manualTz === null;
+
+  const handleSelectTz = useCallback((tz: string) => {
+    if (!isValidIanaTimeZone(tz)) return;
+    setManualTz(tz);
+    try {
+      window.localStorage.setItem('fe_manual_tz', tz);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const handleResetAutoTz = useCallback(() => {
+    const fresh = detectSystemTimeZone();
+    setSystemTimeZone(fresh);
+    setManualTz(null);
+    try {
+      window.localStorage.removeItem('fe_manual_tz');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const handleToggle24h = useCallback(() => {
+    setUse24h((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('fe_use_24h', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Poll OS timezone every 30s to catch travel / computer timezone switches automatically
+  useEffect(() => {
+    const check = () => {
+      const detected = detectSystemTimeZone();
+      setSystemTimeZone((prev) => (prev !== detected ? detected : prev));
+    };
+    const id = window.setInterval(check, 30_000);
+    window.addEventListener('focus', check);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('focus', check);
+    };
+  }, []);
+
   const loadCore = useCallback(async () => {
     try {
       setGlobalError(null);
@@ -234,6 +310,8 @@ export default function App() {
             onSelectTimeframe={setTimeframe}
             onRefreshAll={refreshAll}
             onNavigate={handleNavigate}
+            userTimeZone={userTimeZone}
+            use24h={use24h}
           />
         );
       case 'watchlist':
@@ -265,7 +343,23 @@ export default function App() {
           />
         );
       case 'sessions':
-        return <SessionsView overview={overview} onSelectSymbol={setSymbol} onNavigate={handleNavigate} />;
+        return (
+          <SessionsView
+            overview={overview}
+            symbol={symbol}
+            timeframe={timeframe}
+            onSelectSymbol={setSymbol}
+            onNavigate={handleNavigate}
+            now={now}
+            userTimeZone={userTimeZone}
+            systemTimeZone={systemTimeZone}
+            isAutoTz={isAutoTz}
+            use24h={use24h}
+            onSelectTz={handleSelectTz}
+            onResetAutoTz={handleResetAutoTz}
+            onToggle24h={handleToggle24h}
+          />
+        );
       case 'market_data':
         return (
           <MarketDataView
@@ -321,8 +415,28 @@ export default function App() {
     }
   };
 
+  const activeAssetClass =
+    overview?.watchlist.find((w) => w.instrument.symbol === symbol)?.instrument.assetClass ??
+    (symbol === 'XAUUSD' ? 'METAL' : 'FOREX');
+
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-[#131722] text-[#e6edf7]">
+    <div className="flex h-screen w-full flex-col overflow-hidden bg-[#131722] text-[#e6edf7]">
+      {/* Global Market Clock Bar mounted ABOVE navigation & workspace */}
+      <GlobalClockBar
+        now={now}
+        userTimeZone={userTimeZone}
+        systemTimeZone={systemTimeZone}
+        isAutoTz={isAutoTz}
+        use24h={use24h}
+        symbol={symbol}
+        assetClass={activeAssetClass}
+        onSelectTz={handleSelectTz}
+        onResetAutoTz={handleResetAutoTz}
+        onToggle24h={handleToggle24h}
+        onOpenSessions={() => handleNavigate('sessions')}
+      />
+
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
       {/* Mobile sidebar backdrop */}
       {mobileMenuOpen && (
         <div
@@ -466,6 +580,7 @@ export default function App() {
           )}
           <div className="mx-auto max-w-[1440px]">{renderView()}</div>
         </main>
+      </div>
       </div>
     </div>
   );

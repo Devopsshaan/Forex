@@ -98,6 +98,11 @@ export function computePressureSnapshot(
   // Spread expansion ratio vs 20-bar trailing mean
   const spreadWindow = tail.slice(-20).map((s) => s.spreadPips);
   const spreadMean = spreadWindow.reduce((a, b) => a + b, 0) / Math.max(1, spreadWindow.length);
+  const spreadVar =
+    spreadWindow.length > 1
+      ? spreadWindow.reduce((a, v) => a + (v - spreadMean) ** 2, 0) / (spreadWindow.length - 1)
+      : 0;
+  const spreadIsFixed = spreadVar < 1e-10;
   const spreadExpansionRatio = Number((latest.spreadPips / Math.max(1e-6, spreadMean)).toFixed(2));
 
   // Detect price vs net pressure divergence over last 12 bars
@@ -113,6 +118,10 @@ export function computePressureSnapshot(
       divergence = 'BEARISH_DIVERGENCE';
     }
   }
+
+  const spreadNote = spreadIsFixed
+    ? ' Spread values show zero variance (configured fixed reference assumption, so expansion ratio reads 1.00x).'
+    : '';
 
   return {
     timestamp: latest.timestamp,
@@ -133,9 +142,9 @@ export function computePressureSnapshot(
     tickActivityRatio: latest.tickActivity,
     pressureDivergence: divergence,
     volatilityAtr: atr[atr.length - 1],
-    imbalanceNote: hasVolume
+    imbalanceNote: (hasVolume
       ? 'Computed from real OHLC close-location, bar direction, and reported exchange/tick volume. No consolidated Spot FX order book exists.'
-      : 'Computed strictly from real OHLC close-location and bar-to-bar price direction. No consolidated order book or traded FX volume is reported by this feed.',
+      : 'Computed strictly from real OHLC close-location and bar-to-bar price direction. No consolidated order book or traded FX volume is reported by this feed.') + spreadNote,
     series: tail,
   };
 }

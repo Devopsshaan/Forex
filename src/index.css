@@ -63,6 +63,249 @@ body,
   font-variant-numeric: tabular-nums lining-nums;
 }
 
+/* ── Realistic 3D Beveled Institutional Surfaces & Animations ───────────── */
+@keyframes fe-sheen-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+  }
+  55%,
+  100% {
+    transform: translateX(260%) skewX(-22deg);
+  }
+}
+
+@keyframes fe-flow-dash {
+  from {
+    stroke-dashoffset: 36;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes fe-beacon-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(2.8);
+    opacity: 0;
+  }
+}
+
+@keyframes fe-float-glow-emerald {
+  0%,
+  100% {
+    box-shadow:
+      0 10px 24px -8px rgba(0, 0, 0, 0.75),
+      0 0 18px -2px rgba(8, 153, 129, 0.42),
+      inset 0 1px 0 rgba(255, 255, 255, 0.38),
+      inset 0 -3px 0 rgba(0, 0, 0, 0.35);
+  }
+  50% {
+    box-shadow:
+      0 14px 30px -8px rgba(0, 0, 0, 0.8),
+      0 0 28px 1px rgba(8, 153, 129, 0.68),
+      inset 0 1px 0 rgba(255, 255, 255, 0.52),
+      inset 0 -3px 0 rgba(0, 0, 0, 0.35);
+  }
+}
+
+@keyframes fe-float-glow-red {
+  0%,
+  100% {
+    box-shadow:
+      0 10px 24px -8px rgba(0, 0, 0, 0.75),
+      0 0 18px -2px rgba(242, 54, 69, 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.35),
+      inset 0 -3px 0 rgba(0, 0, 0, 0.38);
+  }
+  50% {
+    box-shadow:
+      0 14px 30px -8px rgba(0, 0, 0, 0.8),
+      0 0 28px 1px rgba(242, 54, 69, 0.68),
+      inset 0 1px 0 rgba(255, 255, 255, 0.5),
+      inset 0 -3px 0 rgba(0, 0, 0, 0.38);
+  }
+}
+
+@keyframes fe-float-glow-amber {
+  0%,
+  100% {
+    box-shadow:
+      0 10px 24px -8px rgba(0, 0, 0, 0.75),
+      0 0 18px -2px rgba(255, 152, 0, 0.42),
+      inset 0 1px 0 rgba(255, 255, 255, 0.38),
+      inset 0 -3px 0 rgba(0, 0, 0, 0.35);
+  }
+  50% {
+    box-shadow:
+      0 14px 30px -8px rgba(0, 0, 0, 0.8),
+      0 0 28px 1px rgba(255, 152, 0, 0.72),
+      inset 0 1px 0 rgba(255, 255, 255, 0.52),
+      inset 0 -3px 0 rgba(0, 0, 0, 0.35);
+  }
+}
+
+@keyframes fe-float-glow-blue {
+  0%,
+  100% {
+    box-shadow:
+      0 10px 24px -8px rgba(0, 0, 0, 0.75),
+      0 0 18px -2px rgba(41, 98, 255, 0.45),
+      inset 0 1px 0 rgba(255, 255, 255, 0.36),
+      inset 0 -3px 0 rgba(0, 0, 0, 0.38);
+  }
+  50% {
+    box-shadow:
+      0 14px 30px -8px rgba(0, 0, 0, 0.8),
+      0 0 28px 1px rgba(56, 189, 248, 0.65),
+      inset 0 1px 0 rgba(255, 255, 255, 0.5),
+      inset 0 -3px 0 rgba(0, 0, 0, 0.38);
+  }
+}
+
+.fe-3d-stage {
+  perspective: 1100px;
+}
+
+.fe-3d-plate {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  transform: translateZ(0);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, filter 220ms ease;
+}
+
+.fe-3d-plate:hover {
+  transform: translateY(-2px) rotateX(2deg) scale(1.012);
+  filter: brightness(1.07);
+}
+
+.fe-3d-plate::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.04) 44%, rgba(0, 0, 0, 0.14) 45%, rgba(0, 0, 0, 0.28) 100%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.fe-3d-plate-active::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.22), transparent);
+  animation: fe-sheen-sweep 4.2s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.fe-3d-blue {
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 52%, #1d4ed8 100%);
+  border: 1px solid rgba(147, 197, 253, 0.55);
+  box-shadow:
+    0 9px 20px -6px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -3px 0 rgba(15, 23, 42, 0.45);
+}
+
+.fe-3d-blue-active {
+  animation: fe-float-glow-blue 2.8s ease-in-out infinite;
+}
+
+.fe-3d-red {
+  background: linear-gradient(180deg, #ef4444 0%, #dc2626 52%, #991b1b 100%);
+  border: 1px solid rgba(252, 165, 165, 0.5);
+  box-shadow:
+    0 9px 20px -6px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    inset 0 -3px 0 rgba(69, 10, 10, 0.52);
+}
+
+.fe-3d-red-active {
+  animation: fe-float-glow-red 2.8s ease-in-out infinite;
+}
+
+.fe-3d-green {
+  background: linear-gradient(180deg, #10b981 0%, #059669 52%, #065f46 100%);
+  border: 1px solid rgba(110, 231, 183, 0.55);
+  box-shadow:
+    0 9px 20px -6px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    inset 0 -3px 0 rgba(6, 78, 59, 0.55);
+}
+
+.fe-3d-green-active {
+  animation: fe-float-glow-emerald 2.8s ease-in-out infinite;
+}
+
+.fe-3d-amber {
+  background: linear-gradient(180deg, #f59e0b 0%, #d97706 52%, #b45309 100%);
+  border: 1px solid rgba(253, 224, 71, 0.5);
+  box-shadow:
+    0 9px 20px -6px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    inset 0 -3px 0 rgba(120, 53, 15, 0.55);
+}
+
+.fe-3d-amber-active {
+  animation: fe-float-glow-amber 2.8s ease-in-out infinite;
+}
+
+.fe-3d-dark {
+  background: linear-gradient(180deg, #252b3b 0%, #191d28 56%, #11151f 100%);
+  border: 1px solid rgba(100, 116, 139, 0.35);
+  box-shadow:
+    0 8px 18px -6px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.45);
+}
+
+.fe-3d-muted {
+  background: linear-gradient(180deg, #222734 0%, #171b26 100%);
+  border: 1px solid rgba(54, 58, 69, 0.85);
+  box-shadow:
+    0 6px 14px -6px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.45);
+}
+
+.fe-3d-bar {
+  position: relative;
+  overflow: hidden;
+  border-radius: 4px;
+  box-shadow:
+    0 5px 14px -4px rgba(0, 0, 0, 0.7),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.38);
+}
+
+.fe-3d-bar-active::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent);
+  animation: fe-sheen-sweep 3.2s linear infinite;
+  pointer-events: none;
+}
+
+.fe-flow-line {
+  stroke-dasharray: 6 6;
+  animation: fe-flow-dash 1.25s linear infinite;
+}
+
+.fe-beacon-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  animation: fe-beacon-ring 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

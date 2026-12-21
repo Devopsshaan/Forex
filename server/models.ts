@@ -445,11 +445,11 @@ export function runPredictionEngine(
     },
     {
       id: 'neural_mlp',
-      name: 'Neural Sequence MLP',
-      family: 'Neural Network',
+      name: 'Neural MLP (Simplified Proxy)',
+      family: '1-Hidden-Layer MLP Proxy',
       version: 'mlp-1.0.0',
       predictor: trainNeuralMlp(Xtrain, yTrain),
-      notes: 'Compact tanh hidden-layer network in-process; PyTorch LSTM, TCN, and Transformer modules included in ZIP export.',
+      notes: 'In-process 1-hidden-layer tanh MLP proxy (NOT a full LSTM/TCN/Transformer). PyTorch sequence architectures are exported in /models/.',
     },
   ];
 
@@ -498,9 +498,10 @@ export function runPredictionEngine(
     });
   }
 
-  // Inverse-Brier-weighted ensemble across validated models
-  const invBrierWeights = modelMetrics.map((m) => 1 / Math.max(0.05, m.brierScore));
-  const weightSum = invBrierWeights.reduce((a, b) => a + b, 0);
+  // Inverse-Brier-weighted ensemble derived STRICTLY from validation set (NEVER from test set — prevents leakage!)
+  const valBriers = valProbsPerModel.map((vp) => brierScore(vp, yVal));
+  const invBrierWeights = valBriers.map((vb) => 1 / Math.max(0.05, vb));
+  const weightSum = invBrierWeights.reduce((a, b) => a + b, 0) || 1;
   const normWeights = invBrierWeights.map((w) => w / weightSum);
 
   const ensembleTestProbs = yTest.map((_, i) => {
@@ -569,20 +570,22 @@ export function runPredictionEngine(
     gateReasons.push('Validation sample sufficient, models aligned, and edge exceeds neutral band. Still verify risk filters before paper execution.');
   }
 
-  // Secondary Task B: Next 5-candle directional probability (independent logistic model on horizon=5)
+  // Secondary Task B: Next 5-candle directional probability with horizon-matched embargo=5
   const labeledB = buildLabeledDataset(bars, features, 5);
-  const bTrainEnd = Math.floor(labeledB.X.length * 0.75);
+  const bTrainEnd = Math.floor(labeledB.X.length * 0.72);
+  const bValStart = Math.min(labeledB.X.length, bTrainEnd + 5);
   const modelB = trainLogisticRegression(labeledB.X.slice(0, bTrainEnd), labeledB.y.slice(0, bTrainEnd));
-  const valB = labeledB.X.slice(bTrainEnd).map((x) => modelB.predict(x));
-  const plattB = fitPlattScaling(valB, labeledB.y.slice(bTrainEnd));
+  const valB = labeledB.X.slice(bValStart).map((x) => modelB.predict(x));
+  const plattB = fitPlattScaling(valB, labeledB.y.slice(bValStart));
   const probB = applyPlattScaling(modelB.predict(latestFv.values), plattB.a, plattB.b);
 
-  // Task C: Next 15-minute directional probability
+  // Task C: Next 15-minute directional probability with horizon-matched embargo
   const labeledC = buildLabeledDataset(bars, features, horizon15mBars);
-  const cTrainEnd = Math.floor(labeledC.X.length * 0.75);
+  const cTrainEnd = Math.floor(labeledC.X.length * 0.72);
+  const cValStart = Math.min(labeledC.X.length, cTrainEnd + horizon15mBars);
   const modelC = trainLogisticRegression(labeledC.X.slice(0, cTrainEnd), labeledC.y.slice(0, cTrainEnd));
-  const valC = labeledC.X.slice(cTrainEnd).map((x) => modelC.predict(x));
-  const plattC = fitPlattScaling(valC, labeledC.y.slice(cTrainEnd));
+  const valC = labeledC.X.slice(cValStart).map((x) => modelC.predict(x));
+  const plattC = fitPlattScaling(valC, labeledC.y.slice(cValStart));
   const probC = applyPlattScaling(modelC.predict(latestFv.values), plattC.a, plattC.b);
 
   // Task D: Expected price range using historical realized residuals of horizon=1

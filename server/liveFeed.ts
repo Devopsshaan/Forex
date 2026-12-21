@@ -152,6 +152,7 @@ export async function fetchRealMarketBars(
   const seenTs = new Set<number>();
   let duplicateCount = 0;
   let invalidOhlcCount = 0;
+  let clampedOhlcCount = 0;
   let nonZeroVolBars = 0;
   const bars: OHLCBar[] = [];
 
@@ -181,9 +182,10 @@ export async function fetchRealMarketBars(
       continue;
     }
 
-    // Clamp floating-point precision artifacts from upstream feed cleanly
+    // Track and disclose floating-point OHLC boundary clamps from upstream provider
     const fixedHigh = Math.max(h, o, c);
     const fixedLow = Math.min(l, o, c);
+    if (fixedHigh !== h || fixedLow !== l) clampedOhlcCount++;
     if (seenTs.has(ts)) {
       duplicateCount++;
       continue;
@@ -246,7 +248,7 @@ export async function fetchRealMarketBars(
     invalidOhlcCount,
     isSynthetic: false,
     sha256: digest,
-    notes: `${mapping.exchangeLabel} · ${mapping.note} Volume reported on ${nonZeroVolBars}/${bars.length} bars. Spread uses configured assumption (${instrument.typicalSpreadPips} pips). Feed age: ${ageSeconds}s.`,
+    notes: `${mapping.exchangeLabel} · ${mapping.note} Volume reported on ${nonZeroVolBars}/${bars.length} bars. Clamped OHLC bounds: ${clampedOhlcCount}. Spread uses configured assumption (${instrument.typicalSpreadPips} pips). Feed age: ${ageSeconds}s.`,
   };
 
   fetchCooldown.set(cacheKey, nowMs);

@@ -203,6 +203,8 @@ export function parseCsvMarketData(
   const seenTs = new Set<number>();
   let duplicateCount = 0;
   let invalidOhlcCount = 0;
+  let missingVolCount = 0;
+  let missingSpreadCount = 0;
   const rawBars: OHLCBar[] = [];
 
   for (let i = startRow; i < lines.length; i++) {
@@ -233,9 +235,12 @@ export function parseCsvMarketData(
     const high = Number(cols[idxHigh]);
     const low = Number(cols[idxLow]);
     const close = Number(cols[idxClose]);
-    const tickVolume = idxVol >= 0 && cols[idxVol] !== undefined ? Math.max(0, Number(cols[idxVol]) || 0) : 100;
-    const rawSpread = idxSpread >= 0 && cols[idxSpread] !== undefined ? Number(cols[idxSpread]) : NaN;
+    const rawVol = idxVol >= 0 && cols[idxVol] !== undefined && cols[idxVol] !== '' ? Number(cols[idxVol]) : NaN;
+    const tickVolume = Number.isFinite(rawVol) && rawVol >= 0 ? rawVol : 0; // NEVER fabricate volume when missing!
+    if (!Number.isFinite(rawVol) || rawVol < 0) missingVolCount++;
+    const rawSpread = idxSpread >= 0 && cols[idxSpread] !== undefined && cols[idxSpread] !== '' ? Number(cols[idxSpread]) : NaN;
     const spreadPips = Number.isFinite(rawSpread) && rawSpread >= 0 ? rawSpread : defaultSpreadPips;
+    if (!Number.isFinite(rawSpread) || rawSpread < 0) missingSpreadCount++;
 
     if (!Number.isFinite(ts) || !Number.isFinite(open) || !Number.isFinite(high) || !Number.isFinite(low) || !Number.isFinite(close)) {
       invalidOhlcCount++;
@@ -279,6 +284,8 @@ export function parseCsvMarketData(
   if (duplicateCount > 0) warnings.push(`Removed ${duplicateCount} duplicate timestamps.`);
   if (invalidOhlcCount > 0) warnings.push(`Skipped ${invalidOhlcCount} malformed OHLC rows.`);
   if (missingBarsCount > 0) warnings.push(`Detected ${missingBarsCount} potential gap bars relative to ${timeframe} spacing.`);
+  if (missingVolCount > 0) warnings.push(`Volume unreported on ${missingVolCount}/${rawBars.length + missingVolCount} rows (stored as 0, never fabricated).`);
+  if (missingSpreadCount > 0) warnings.push(`Spread missing on ${missingSpreadCount} rows (configured assumption ${defaultSpreadPips} pips used for cost modeling).`);
 
   const digest = computeBarsSha256(rawBars);
   const id = `csv_${symbol.toUpperCase()}_${timeframe}_${digest.slice(0, 8)}`;

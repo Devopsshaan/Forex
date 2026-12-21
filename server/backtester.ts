@@ -126,6 +126,56 @@ function buildCausalNeuralScores(bars: OHLCBar[]): Map<number, number> {
   return scores;
 }
 
+function getNyRolloverDateKey(epochSec: number): { year: number; month: number; day: number; weekday: string } {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    weekday: 'short',
+  }).formatToParts(new Date(epochSec * 1000));
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+  return { year: Number(get('year')), month: Number(get('month')), day: Number(get('day')), weekday: get('weekday') };
+}
+
+/**
+ * Counts FX rollover nights (17:00 America/New_York) crossed between entrySec and exitSec.
+ * Applies standard triple swap on Wednesday rollover (covering Sat+Sun settlement) and skips Fri->Sun.
+ */
+export function countRolloverUnits(entrySec: number, exitSec: number): number {
+  if (exitSec <= entrySec) return 0;
+  // Advance hour-by-hour only for short windows; for longer spans step day-by-day at 22:00/21:00 UTC via NY clock
+  let units = 0;
+  const startDay = Math.floor(entrySec / 86400) * 86400;
+  for (let dayTs = startDay; dayTs <= exitSec + 86400; dayTs += 86400) {
+    // Locate exact UTC instant of 17:00 America/New_York on this calendar day (handles EST/EDT automatically)
+    // Check 21:00 UTC (EDT) and 22:00 UTC (EST)
+    for (const candidateHour of [21, 22]) {
+      const ts = dayTs + candidateHour * 3600;
+      if (ts <= entrySec || ts > exitSec) continue;
+      const nyHour = Number(
+        new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', hour12: false }).format(
+          new Date(ts * 1000)
+        )
+      ) % 24;
+      if (nyHour === 17) {
+        const wd = getNyRolloverDateKey(ts).weekday;
+        if (wd === 'Sat' || wd === 'Sun') continue;
+        units += wd === 'Wed' ? 3 : 1;
+      }
+    }
+  }
+  return units;
+}
+
+export function calcQuoteToUsdFactor(instrument: InstrumentConfig, price: number): number {
+  if (instrument.quoteCurrency.toUpperCase() === 'USD') return 1;
+  if (instrument.baseCurrency.toUpperCase() === 'USD') return price > 0 ? 1 / price : 1;
+  throw new Error(
+    `Non-USD cross conversion unavailable for ${instrument.symbol} (${instrument.baseCurrency}/${instrument.quoteCurrency}). Provide a USD quote FX pair or USD-quoted instrument.`
+  );
+}
+
 export function runBacktest(
   bars: OHLCBar[],
   instrument: InstrumentConfig,
@@ -137,6 +187,9 @@ export function runBacktest(
   if (bars.length < 60) {
     throw new Error('At least 60 historical bars are required to execute a chronological backtest.');
   }
+
+  // Validate USD conversion upfront (never silently mis-convert non-USD crosses)
+  calcQuoteToUsdFactor(instrument, bars[0].close);
 
   const closes = bars.map((b) => b.close);
   const fastPeriod = Math.max(4, Math.min(30, Math.round(config.strategyParams?.fastEma ?? 9)));
@@ -152,11 +205,7 @@ export function runBacktest(
 
   const pipSize = instrument.pipSize;
   const contractSize = instrument.contractSize;
-  // Convert quote-currency P&L to USD approximately for JPY/CHF/CAD quote pairs
-  const usdConversion = (price: number): number => {
-    if (instrument.quoteCurrency === 'USD') return 1;
-    return price > 0 ? 1 / price : 1;
-  };
+  const usdConversion = (price: number): number => calcQuoteToUsdFactor(instrument, price);
 
   let balance = config.initialBalance;
   let peakBalance = balance;
@@ -170,13 +219,15 @@ export function runBacktest(
     direction: 'LONG' | 'SHORT';
     entryIdx: number;
     entryTime: number;
+    entryMidPrice: number;
     entryPrice: number;
+    entrySpreadPips: number;
     stopLoss: number;
     takeProfit: number;
     lots: number;
-    spreadCost: number;
+    entrySpreadCost: number;
+    entrySlippageCost: number;
     commissionCost: number;
-    slippageCost: number;
     regimeAtEntry: MarketRegime;
   } | null = null;
 
@@ -184,96 +235,123 @@ export function runBacktest(
   const trades: BacktestTrade[] = [];
   const equityCurve: BacktestResult['equityCurve'] = [];
 
-  for (let i = 52; i < bars.length; i++) {
-    const bar = bars[i];
-    const barSpreadPips = Math.max(0, config.spreadPips > 0 ? config.spreadPips : bar.spreadPips);
+  const checkExitOnBar = (bar: OHLCBar, barIdx: number, barSpreadPips: number, slippage: number) => {
+    if (!openPos) return;
     const halfSpread = (barSpreadPips * pipSize) / 2;
-    const slippage = config.slippagePips * pipSize;
+    let exitPrice: number | null = null;
+    let exitMidPrice: number | null = null;
+    let exitReason: BacktestTrade['exitReason'] | null = null;
+    let ambiguous = false;
 
-    // 1. Check exits on currently open position using current bar OHLC
-    if (openPos) {
-      let exitPrice: number | null = null;
-      let exitReason: BacktestTrade['exitReason'] | null = null;
-      let ambiguous = false;
-
-      if (openPos.direction === 'LONG') {
-        const hitSl = bar.low - halfSpread <= openPos.stopLoss;
-        const hitTp = bar.high - halfSpread >= openPos.takeProfit;
-        if (hitSl && hitTp) {
-          // Conservative assumption: SL executes before TP when intrabar ordering is unknown
-          exitPrice = openPos.stopLoss - slippage;
-          exitReason = 'STOP_LOSS';
-          ambiguous = true;
-        } else if (hitSl) {
-          exitPrice = Math.min(openPos.stopLoss, bar.open - halfSpread) - slippage;
-          exitReason = 'STOP_LOSS';
-        } else if (hitTp) {
-          exitPrice = openPos.takeProfit - slippage;
-          exitReason = 'TAKE_PROFIT';
-        }
-      } else {
-        const hitSl = bar.high + halfSpread >= openPos.stopLoss;
-        const hitTp = bar.low + halfSpread <= openPos.takeProfit;
-        if (hitSl && hitTp) {
-          exitPrice = openPos.stopLoss + slippage;
-          exitReason = 'STOP_LOSS';
-          ambiguous = true;
-        } else if (hitSl) {
-          exitPrice = Math.max(openPos.stopLoss, bar.open + halfSpread) + slippage;
-          exitReason = 'STOP_LOSS';
-        } else if (hitTp) {
-          exitPrice = openPos.takeProfit + slippage;
-          exitReason = 'TAKE_PROFIT';
-        }
+    if (openPos.direction === 'LONG') {
+      const hitSl = bar.low - halfSpread <= openPos.stopLoss;
+      const hitTp = bar.high - halfSpread >= openPos.takeProfit;
+      if (hitSl && hitTp) {
+        // Conservative worst-case tie-break: SL fills before TP when intrabar sequence is unknown
+        exitPrice = openPos.stopLoss - slippage;
+        exitMidPrice = openPos.stopLoss + halfSpread;
+        exitReason = 'STOP_LOSS';
+        ambiguous = true;
+      } else if (hitSl) {
+        const fillBase = Math.min(openPos.stopLoss, bar.open - halfSpread);
+        exitPrice = fillBase - slippage;
+        exitMidPrice = fillBase + halfSpread;
+        exitReason = 'STOP_LOSS';
+      } else if (hitTp) {
+        exitPrice = openPos.takeProfit - slippage;
+        exitMidPrice = openPos.takeProfit + halfSpread;
+        exitReason = 'TAKE_PROFIT';
       }
-
-      if (i === bars.length - 1 && exitPrice === null) {
-        exitPrice = openPos.direction === 'LONG' ? bar.close - halfSpread - slippage : bar.close + halfSpread + slippage;
-        exitReason = 'END_OF_DATA';
-      }
-
-      if (exitPrice !== null && exitReason !== null) {
-        const holdingBars = i - openPos.entryIdx;
-        const priceDiff = openPos.direction === 'LONG' ? exitPrice - openPos.entryPrice : openPos.entryPrice - exitPrice;
-        const grossPnl = priceDiff * openPos.lots * contractSize * usdConversion(exitPrice);
-        const daysHeld = Math.max(0, (bar.timestamp - openPos.entryTime) / 86400);
-        const swapRate = openPos.direction === 'LONG' ? config.swapLongPerLot : config.swapShortPerLot;
-        const swapCost = Number((Math.floor(daysHeld) * -swapRate * openPos.lots).toFixed(2));
-        const netPnl = grossPnl - openPos.commissionCost - swapCost;
-
-        balance += netPnl;
-        if (balance > peakBalance) peakBalance = balance;
-        const ddAbs = peakBalance - balance;
-        const ddPct = peakBalance > 0 ? (ddAbs / peakBalance) * 100 : 0;
-        if (ddAbs > maxBalDdAbs) maxBalDdAbs = ddAbs;
-        if (ddPct > maxBalDdPct) maxBalDdPct = ddPct;
-
-        trades.push({
-          id: openPos.id,
-          direction: openPos.direction,
-          entryTime: openPos.entryTime,
-          exitTime: bar.timestamp,
-          entryPrice: Number(openPos.entryPrice.toFixed(instrument.digits)),
-          exitPrice: Number(exitPrice.toFixed(instrument.digits)),
-          stopLoss: Number(openPos.stopLoss.toFixed(instrument.digits)),
-          takeProfit: Number(openPos.takeProfit.toFixed(instrument.digits)),
-          lots: Number(openPos.lots.toFixed(2)),
-          grossPnl: Number(grossPnl.toFixed(2)),
-          spreadCost: Number(openPos.spreadCost.toFixed(2)),
-          commissionCost: Number(openPos.commissionCost.toFixed(2)),
-          slippageCost: Number(openPos.slippageCost.toFixed(2)),
-          swapCost,
-          netPnl: Number(netPnl.toFixed(2)),
-          exitReason,
-          holdingBars,
-          intrabarAmbiguityFlag: ambiguous,
-          regimeAtEntry: openPos.regimeAtEntry,
-        });
-        openPos = null;
+    } else {
+      const hitSl = bar.high + halfSpread >= openPos.stopLoss;
+      const hitTp = bar.low + halfSpread <= openPos.takeProfit;
+      if (hitSl && hitTp) {
+        exitPrice = openPos.stopLoss + slippage;
+        exitMidPrice = openPos.stopLoss - halfSpread;
+        exitReason = 'STOP_LOSS';
+        ambiguous = true;
+      } else if (hitSl) {
+        const fillBase = Math.max(openPos.stopLoss, bar.open + halfSpread);
+        exitPrice = fillBase + slippage;
+        exitMidPrice = fillBase - halfSpread;
+        exitReason = 'STOP_LOSS';
+      } else if (hitTp) {
+        exitPrice = openPos.takeProfit + slippage;
+        exitMidPrice = openPos.takeProfit - halfSpread;
+        exitReason = 'TAKE_PROFIT';
       }
     }
 
-    // 2. Entry signal decided strictly on COMPLETED previous bar (i - 1) and filled at current bar OPEN (no look-ahead!)
+    if (barIdx === bars.length - 1 && exitPrice === null) {
+      exitPrice = openPos.direction === 'LONG' ? bar.close - halfSpread - slippage : bar.close + halfSpread + slippage;
+      exitMidPrice = bar.close;
+      exitReason = 'END_OF_DATA';
+    }
+
+    if (exitPrice !== null && exitMidPrice !== null && exitReason !== null) {
+      const holdingBars = barIdx - openPos.entryIdx;
+      const dirSign = openPos.direction === 'LONG' ? 1 : -1;
+      const convExit = usdConversion(exitPrice);
+      const filledDiff = dirSign * (exitPrice - openPos.entryPrice);
+      const midDiff = dirSign * (exitMidPrice - openPos.entryMidPrice);
+      const midGrossPnl = midDiff * openPos.lots * contractSize * convExit;
+      const exitSpreadCost = halfSpread * openPos.lots * contractSize * convExit;
+      const exitSlippageCost = slippage * openPos.lots * contractSize * convExit;
+      const totalSpreadCost = openPos.entrySpreadCost + exitSpreadCost;
+      const totalSlippageCost = openPos.entrySlippageCost + exitSlippageCost;
+      const filledGrossPnl = filledDiff * openPos.lots * contractSize * convExit;
+
+      // Rollover swap (17:00 America/New_York, 3x Wednesday, skips weekends). Negative rate = cost paid.
+      const rolloverUnits = countRolloverUnits(openPos.entryTime, bar.timestamp);
+      const swapRate = openPos.direction === 'LONG' ? config.swapLongPerLot : config.swapShortPerLot;
+      const swapCost = Number((rolloverUnits * -swapRate * openPos.lots).toFixed(2));
+      const netPnl = filledGrossPnl - openPos.commissionCost - swapCost;
+
+      balance += netPnl;
+      if (balance > peakBalance) peakBalance = balance;
+      const ddAbs = peakBalance - balance;
+      const ddPct = peakBalance > 0 ? (ddAbs / peakBalance) * 100 : 0;
+      if (ddAbs > maxBalDdAbs) maxBalDdAbs = ddAbs;
+      if (ddPct > maxBalDdPct) maxBalDdPct = ddPct;
+
+      trades.push({
+        id: openPos.id,
+        direction: openPos.direction,
+        entryTime: openPos.entryTime,
+        exitTime: bar.timestamp,
+        entryPrice: Number(openPos.entryPrice.toFixed(instrument.digits)),
+        exitPrice: Number(exitPrice.toFixed(instrument.digits)),
+        stopLoss: Number(openPos.stopLoss.toFixed(instrument.digits)),
+        takeProfit: Number(openPos.takeProfit.toFixed(instrument.digits)),
+        lots: Number(openPos.lots.toFixed(2)),
+        grossPnl: Number(midGrossPnl.toFixed(2)),
+        spreadCost: Number(totalSpreadCost.toFixed(2)),
+        commissionCost: Number(openPos.commissionCost.toFixed(2)),
+        slippageCost: Number(totalSlippageCost.toFixed(2)),
+        swapCost,
+        netPnl: Number(netPnl.toFixed(2)),
+        exitReason,
+        holdingBars,
+        intrabarAmbiguityFlag: ambiguous,
+        regimeAtEntry: openPos.regimeAtEntry,
+      });
+      openPos = null;
+    }
+  };
+
+  for (let i = 52; i < bars.length; i++) {
+    const bar = bars[i];
+    // Respect explicit spreadPips === 0 for zero-cost sensitivity tests!
+    const barSpreadPips = Math.max(0, Number.isFinite(config.spreadPips) && config.spreadPips >= 0 ? config.spreadPips : bar.spreadPips);
+    const halfSpread = (barSpreadPips * pipSize) / 2;
+    const slippage = Math.max(0, config.slippagePips) * pipSize;
+
+    // 1. Check exits on currently open position using current bar OHLC
+    if (openPos) {
+      checkExitOnBar(bar, i, barSpreadPips, slippage);
+    }
+
+    // 2. Entry signal decided strictly on COMPLETED previous bar (i - 1) and filled at current bar OPEN
     if (!openPos && i < bars.length - 1 && balance > 0) {
       const sig = computeSignalAt(
         i - 1,
@@ -291,42 +369,55 @@ export function runBacktest(
         const stopDist = Math.max(pipSize * 5, atr[i - 1] * config.stopLossAtrMult);
         const tpDist = Math.max(pipSize * 8, atr[i - 1] * config.takeProfitAtrMult);
         const riskUsd = balance * (Math.min(5, Math.max(0.1, config.riskPerTradePct)) / 100);
-        const dollarPerPriceUnitPerLot = contractSize * usdConversion(bar.open);
+        const convOpen = usdConversion(bar.open);
+        const dollarPerPriceUnitPerLot = contractSize * convOpen;
         const rawLots = riskUsd / Math.max(1e-6, stopDist * dollarPerPriceUnitPerLot);
-        const maxMarginLots = (balance * config.maxLeverage) / Math.max(1e-6, bar.open * dollarPerPriceUnitPerLot);
-        const lots = Math.max(0.01, Math.min(20, rawLots, maxMarginLots * 0.5));
+        const maxMarginLots = (balance * Math.max(1, config.maxLeverage) * 0.95) / Math.max(1e-6, bar.open * dollarPerPriceUnitPerLot);
+        const flooredLots = Math.floor(Math.min(rawLots, maxMarginLots) * 100) / 100;
 
-        const entryPrice = sig === 'LONG' ? bar.open + halfSpread + slippage : bar.open - halfSpread - slippage;
-        const stopLoss = sig === 'LONG' ? entryPrice - stopDist : entryPrice + stopDist;
-        const takeProfit = sig === 'LONG' ? entryPrice + tpDist : entryPrice - tpDist;
-        const spreadCost = barSpreadPips * pipSize * lots * contractSize * usdConversion(bar.open);
-        const commissionCost = config.commissionPerLot * lots;
-        const slippageCost = slippage * lots * contractSize * usdConversion(bar.open);
+        // Strict risk discipline: do NOT force 0.01 lot if min lot would exceed risk budget
+        if (flooredLots >= 0.01) {
+          const lots = flooredLots;
+          const entryPrice = sig === 'LONG' ? bar.open + halfSpread + slippage : bar.open - halfSpread - slippage;
+          const stopLoss = sig === 'LONG' ? entryPrice - stopDist : entryPrice + stopDist;
+          const takeProfit = sig === 'LONG' ? entryPrice + tpDist : entryPrice - tpDist;
+          const entrySpreadCost = halfSpread * lots * contractSize * convOpen;
+          const entrySlippageCost = slippage * lots * contractSize * convOpen;
+          const commissionCost = config.commissionPerLot * lots;
 
-        tradeId++;
-        openPos = {
-          id: tradeId,
-          direction: sig,
-          entryIdx: i,
-          entryTime: bar.timestamp,
-          entryPrice,
-          stopLoss,
-          takeProfit,
-          lots,
-          spreadCost,
-          commissionCost,
-          slippageCost,
-          regimeAtEntry: classifyRegime(emaFast[i - 1], ema50[i - 1], atr[i - 1], atr[Math.max(0, i - 15)], bars[i - 1].close),
-        };
+          tradeId++;
+          openPos = {
+            id: tradeId,
+            direction: sig,
+            entryIdx: i,
+            entryTime: bar.timestamp,
+            entryMidPrice: bar.open,
+            entryPrice,
+            entrySpreadPips: barSpreadPips,
+            stopLoss,
+            takeProfit,
+            lots,
+            entrySpreadCost,
+            entrySlippageCost,
+            commissionCost,
+            regimeAtEntry: classifyRegime(emaFast[i - 1], ema50[i - 1], atr[i - 1], atr[Math.max(0, i - 15)], bars[i - 1].close),
+          };
+
+          // Also check intrabar SL/TP hit inside the entry bar itself (prevents optimistic entry-bar exemption)
+          checkExitOnBar(bar, i, barSpreadPips, slippage);
+        }
       }
     }
 
-    // 3. Record equity curve point
+    // 3. True liquidation mark-to-market equity (includes incurred commission & accrued rollover swap)
     let floating = 0;
     if (openPos) {
-      const mark = openPos.direction === 'LONG' ? bar.close - halfSpread : bar.close + halfSpread;
+      const mark = openPos.direction === 'LONG' ? bar.close - halfSpread - slippage : bar.close + halfSpread + slippage;
       const diff = openPos.direction === 'LONG' ? mark - openPos.entryPrice : openPos.entryPrice - mark;
-      floating = diff * openPos.lots * contractSize * usdConversion(mark);
+      const accruedRoll = countRolloverUnits(openPos.entryTime, bar.timestamp);
+      const swapRate = openPos.direction === 'LONG' ? config.swapLongPerLot : config.swapShortPerLot;
+      const accruedSwap = accruedRoll * -swapRate * openPos.lots;
+      floating = diff * openPos.lots * contractSize * usdConversion(mark) - openPos.commissionCost - accruedSwap;
     }
     const equity = balance + floating;
     if (equity > peakEquity) peakEquity = equity;
@@ -359,15 +450,17 @@ export function runBacktest(
     }
   }
 
-  // Per-trade returns for Sharpe/Sortino
+  // Properly annualized Sharpe & Sortino using trades per year (NOT sqrt(totalTrades))
+  const spanYears = Math.max(1 / 365.25, (bars[bars.length - 1].timestamp - bars[52].timestamp) / (365.25 * 86400));
+  const tradesPerYear = trades.length / spanYears;
   const rets = trades.map((t) => t.netPnl / config.initialBalance);
   const meanRet = rets.length > 0 ? rets.reduce((a, b) => a + b, 0) / rets.length : 0;
   const stdRet = rets.length > 1 ? Math.sqrt(rets.reduce((a, b) => a + (b - meanRet) ** 2, 0) / (rets.length - 1)) : 0;
   const downRets = rets.filter((r) => r < 0);
   const downDev = downRets.length > 0 ? Math.sqrt(downRets.reduce((a, b) => a + b * b, 0) / downRets.length) : 0;
-  const annFactor = Math.sqrt(Math.max(1, trades.length));
-  const sharpeRatio = stdRet > 1e-9 ? (meanRet / stdRet) * annFactor : 0;
-  const sortinoRatio = downDev > 1e-9 ? (meanRet / downDev) * annFactor : 0;
+  const annFactor = Math.sqrt(Math.max(1, tradesPerYear));
+  const sharpeRatio = stdRet > 1e-9 && trades.length >= 2 ? (meanRet / stdRet) * annFactor : 0;
+  const sortinoRatio = downDev > 1e-9 && trades.length >= 2 ? (meanRet / downDev) * annFactor : 0;
 
   // Monthly breakdown
   const monthMap = new Map<string, { pnl: number; trades: number }>();
@@ -416,7 +509,7 @@ export function runBacktest(
     intrabarAmbiguousTrades: trades.filter((t) => t.intrabarAmbiguityFlag).length,
   };
 
-  const reproPayload = JSON.stringify({ config, datasetVersion, strategyVersion: 'strat-1.0.0', barCount: bars.length });
+  const reproPayload = JSON.stringify({ config, datasetVersion, strategyVersion: 'strat-2.0.0-audited', barCount: bars.length });
   const reproducibilityHash = crypto.createHash('sha256').update(reproPayload).digest('hex').slice(0, 16);
 
   return {
@@ -426,9 +519,9 @@ export function runBacktest(
     datasetVersion,
     isSynthetic,
     dataStatus,
-    strategyVersion: 'strat-1.0.0',
+    strategyVersion: 'strat-2.0.0-audited',
     executionDisclosure:
-      'Signals are evaluated strictly on bar[t-1] close and entered at bar[t] open with bid/ask spread, slippage, commission, and swap. When both stop-loss and take-profit fall inside the same OHLC bar, stop-loss is executed first (conservative worst-case assumption).',
+      'Signals evaluated strictly on bar[t-1] close and filled at bar[t] open with round-trip bid/ask spread, round-trip slippage, commission, and NY 17:00 rollover swap (3x Wednesday). Entry-bar SL/TP checks apply with conservative SL-before-TP tie-break. Equity marks deduct accrued commission & swap. Sharpe/Sortino annualized by trades/year. Non-USD crosses require explicit USD quote rates.',
     metrics,
     trades,
     equityCurve: equityCurve.length > 240 ? equityCurve.filter((_, idx) => idx % Math.ceil(equityCurve.length / 240) === 0 || idx === equityCurve.length - 1) : equityCurve,

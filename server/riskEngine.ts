@@ -93,6 +93,12 @@ export function evaluateRiskOrder(
   if (order.direction === 'SHORT' && order.stopLoss <= order.entryPrice) {
     reasons.push('SHORT stop-loss must be strictly above entry price.');
   }
+  if (order.direction === 'LONG' && order.takeProfit <= order.entryPrice) {
+    reasons.push('LONG take-profit must be strictly above entry price.');
+  }
+  if (order.direction === 'SHORT' && order.takeProfit >= order.entryPrice) {
+    reasons.push('SHORT take-profit must be strictly below entry price.');
+  }
 
   // Correlated position limit
   const correlatedCount = openPositions.filter((p) => {
@@ -105,16 +111,37 @@ export function evaluateRiskOrder(
     );
   }
 
-  // Position sizing (strictly risk-based unless smaller explicit lot size requested)
-  const usdConversion = instrument.quoteCurrency === 'USD' ? 1 : 1 / Math.max(1e-6, order.entryPrice);
+  // Explicit USD conversion check (never mis-convert non-USD crosses)
+  let usdConversion = 1;
+  if (instrument.quoteCurrency.toUpperCase() === 'USD') {
+    usdConversion = 1;
+  } else if (instrument.baseCurrency.toUpperCase() === 'USD') {
+    usdConversion = 1 / Math.max(1e-6, order.entryPrice);
+  } else {
+    reasons.push(`Missing USD conversion rate for cross pair ${instrument.symbol}.`);
+    usdConversion = 1;
+  }
+
+  // Strict risk-based position sizing (never silently exceed risk budget)
   const dollarPerPriceUnitPerLot = instrument.contractSize * usdConversion;
   const riskUsd = account.equity * (risk.riskPerTradePct / 100);
-  const riskBasedLots = stopDist > 0 ? riskUsd / (stopDist * dollarPerPriceUnitPerLot) : 0.01;
+  const riskBasedLots = stopDist > 0 ? riskUsd / (stopDist * dollarPerPriceUnitPerLot) : 0;
+  const flooredRiskLots = Math.floor(riskBasedLots * 100) / 100;
+  if (flooredRiskLots < 0.01) {
+    reasons.push(
+      `Account equity too small for minimum 0.01 lot within ${risk.riskPerTradePct.toFixed(2)}% risk budget ($${riskUsd.toFixed(2)}).`
+    );
+  }
   const rawLots =
     typeof order.requestedLots === 'number' && order.requestedLots > 0
-      ? Math.min(order.requestedLots, riskBasedLots * 1.05) // block oversizing beyond risk budget
-      : riskBasedLots;
-  const computedLots = Math.max(0.01, Number(Math.min(rawLots, risk.maxExposureLots).toFixed(2)));
+      ? Math.min(order.requestedLots, flooredRiskLots)
+      : flooredRiskLots;
+  if (typeof order.requestedLots === 'number' && order.requestedLots > flooredRiskLots + 0.001 && flooredRiskLots >= 0.01) {
+    reasons.push(
+      `Requested lots (${order.requestedLots.toFixed(2)}) capped to risk-budget maximum (${flooredRiskLots.toFixed(2)} lots).`
+    );
+  }
+  const computedLots = Math.max(0.01, Number(Math.min(Math.max(0.01, rawLots), risk.maxExposureLots).toFixed(2)));
 
   // Exposure check
   const currentExposureLots = openPositions.reduce((a, b) => a + b.lots, 0);
@@ -131,7 +158,7 @@ export function evaluateRiskOrder(
   const usedMargin = openPositions.reduce((sum, p) => {
     const pi = instrumentsMap.get(p.symbol);
     if (!pi) return sum;
-    const conv = pi.quoteCurrency === 'USD' ? 1 : 1 / Math.max(1e-6, p.currentPrice);
+    const conv = pi.quoteCurrency.toUpperCase() === 'USD' ? 1 : 1 / Math.max(1e-6, p.currentPrice);
     return sum + (p.lots * pi.contractSize * p.currentPrice * conv) / Math.max(1, risk.maxLeverage);
   }, 0);
   if (usedMargin + marginRequired > account.equity) {

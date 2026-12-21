@@ -59,6 +59,50 @@ export interface OverviewResponse {
   serverTimeUtc: string;
 }
 
+export interface SessionAnalyticsRow {
+  session: 'Sydney' | 'Tokyo' | 'London' | 'New York' | 'London/NY Overlap';
+  sampleBars: number;
+  sufficiency: 'SUFFICIENT' | 'INSUFFICIENT_DATA';
+  avgAtr: number | null;
+  avgAtrPips: number | null;
+  avgRealizedVolPctPerBar: number | null;
+  avgRealizedVolAnnualizedPct: number | null;
+  avgRangePrice: number | null;
+  avgRangePips: number | null;
+  avgSpreadPips: number | null;
+  spreadIsFixedAssumption: boolean;
+  tradeCount: number;
+  tradeFrequencyPer100Bars: number | null;
+  winRatePct: number | null;
+  winRateCiLowPct: number | null;
+  winRateCiHighPct: number | null;
+  netExpectancyUsd: number | null;
+  maxDrawdownUsd: number | null;
+  maxDrawdownPct: number | null;
+  totalNetPnlUsd: number;
+  activityRank: number | null;
+  note: string;
+}
+
+export interface SessionAnalyticsReport {
+  symbol: string;
+  timeframe: string;
+  datasetId: string;
+  datasetVersion: string;
+  sourceType: DatasetMeta['sourceType'];
+  dataStatus: DataSourceStatus;
+  isSynthetic: boolean;
+  strategyId: StrategyId;
+  totalBars: number;
+  totalTrades: number;
+  rangeStartSec: number | null;
+  rangeEndSec: number | null;
+  hasZeroSpreadVariance: boolean;
+  sessions: SessionAnalyticsRow[];
+  disclaimer: string;
+  generatedAtUtc: string;
+}
+
 export const api = {
   getHealth: () =>
     request<{
@@ -190,6 +234,10 @@ export const api = {
     request<{ ok: boolean; backupFile: string; bytes: number; createdAt: string }>('/api/database/backup', {
       method: 'POST',
     }),
+  getSessionAnalytics: (symbol: string, timeframe: Timeframe, strategyId: StrategyId = 'trend_following') =>
+    request<SessionAnalyticsReport>(
+      `/api/sessions/analytics/${encodeURIComponent(symbol)}/${encodeURIComponent(timeframe)}?strategyId=${encodeURIComponent(strategyId)}`
+    ),
 };
 
 export function formatTs(unixSeconds: number | null | undefined): string {

@@ -6,3 +6,26 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Database files, WAL/SHM journals, and backups (NEVER commit)
+data/
+backups/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-wal
+*.db-shm
+*.bak
+
+# Exported archives, keys, and certificates
+*.zip
+*.pem
+*.key
+*.p12
+
+# Python virtualenvs and caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

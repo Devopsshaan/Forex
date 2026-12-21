@@ -12,13 +12,24 @@ function readFileSafe(relPath: string): string | null {
   return fs.readFileSync(full, 'utf8');
 }
 
+const DENY_EXTENSIONS = new Set(['.sqlite', '.sqlite-wal', '.sqlite-shm', '.db', '.db-wal', '.db-shm', '.bak', '.pem', '.key', '.p12', '.zip', '.log']);
+
+function isSensitiveFilename(name: string): boolean {
+  const lower = name.toLowerCase();
+  if (lower.startsWith('.env') && lower !== '.env.example') return true;
+  for (const ext of DENY_EXTENSIONS) {
+    if (lower.endsWith(ext)) return true;
+  }
+  return false;
+}
+
 function addDirRecursively(zip: JSZip, rootFolder: JSZip, relDir: string, ignoreNames: Set<string>): void {
   const base = path.resolve(process.cwd());
   const absDir = path.resolve(base, relDir);
   if (!absDir.startsWith(base + path.sep) || !fs.existsSync(absDir)) return;
   const entries = fs.readdirSync(absDir, { withFileTypes: true });
   for (const e of entries) {
-    if (ignoreNames.has(e.name)) continue;
+    if (ignoreNames.has(e.name) || isSensitiveFilename(e.name)) continue;
     const childRel = path.join(relDir, e.name);
     if (e.isDirectory()) {
       addDirRecursively(zip, rootFolder, childRel, ignoreNames);
@@ -40,7 +51,7 @@ export async function buildProjectZipBuffer(latestAudit?: AuditReport | null): P
   addDirRecursively(zip, root, 'server', ignore);
   addDirRecursively(zip, root, 'tests', ignore);
 
-  for (const f of ['package.json', 'tsconfig.json', 'vite.config.ts', 'index.html', 'metadata.json', '.env.example', 'server.ts']) {
+  for (const f of ['.gitignore', 'package.json', 'tsconfig.json', 'vite.config.ts', 'index.html', 'metadata.json', '.env.example', 'server.ts']) {
     const content = readFileSafe(f);
     if (content) root.file(f, content);
   }
@@ -597,30 +608,52 @@ def test_risk_anti_martingale_defaults():
   // documentation/ & IMPLEMENTATION-STATUS.md
   root.file(
     'IMPLEMENTATION-STATUS.md',
-    `# FOREX EMPIRE — Implementation Status
+    `# FOREX EMPIRE — Implementation Status & Audit Summary
 
 Generated: ${new Date().toISOString()}
-Software Version: 1.0.0-real-data
+Software Version: 2.0.0-audited
 Runtime Synthetic Data: **NONE (PURGED & DISABLED)**
-Production-Ready for Live Capital: **NO** (Live real-money broker order routing is excluded in this release)
+Live Broker Execution: **DISABLED (Paper Trading Only)**
+Production-Ready for Live Capital: **NO**
 
-## Live Real Market Data Integration
-- **Forex Spot Pairs**: \`EURUSD=X\`, \`GBPUSD=X\`, \`USDJPY=X\`, \`AUDUSD=X\`, \`USDCAD=X\`, \`USDCHF=X\`, \`NZDUSD=X\` ingested directly from Yahoo Finance v8 Chart API across M1, M5, M15, M30, and H1.
-- **Gold Proxy**: \`GC=F\` (COMEX Gold Futures) ingested directly from Yahoo Finance (spot \`XAUUSD=X\` is unavailable on Yahoo). Explicitly disclosed in metadata.
-- **Broker CSV Ingestion**: Full support for user-imported MT5/TradingView/broker historical OHLCV CSVs with SHA-256 versioning and integrity validation.
-- **Honest Data Gaps**: Yahoo Finance chart bars do not provide live bid/ask quotes or consolidated OTC Spot FX volume. Configured reference spreads are used for backtest cost modeling and disclosed in metadata; pressure uses pure OHLC price-action when volume is unreported.
+## Priority 1 — Security Remediation
+- Updated \`.gitignore\` to exclude \`data/\`, \`backups/\`, \`*.sqlite*\`, \`*.db*\`, \`*.bak\`, \`*.zip\`, \`*.pem\`, \`*.key\`, \`*.p12\`, and Python caches.
+- Added extension-level denylist in \`server/zipExporter.ts\` so DB/WAL/SHM/secret files never enter exported ZIP archives.
+- **Note on Git Repository**: This container has no \`.git\` directory; run these commands in your GitHub clone (\`https://github.com/Devopsshaan/Forex\`) on a new branch:
+  \`\`\`bash
+  git checkout -b fix/quant-audit-and-market-clock
+  git rm -r --cached data/ backups/ 2>/dev/null || true
+  git rm --cached *.sqlite *.sqlite-wal *.sqlite-shm 2>/dev/null || true
+  git add .gitignore
+  git commit -m "security: remove SQLite DB/WAL/SHM from tracking"
+  \`\`\`
 
-## Implemented Modules (Executable & Verified on Real Data)
-- Buying/Selling Pressure Proxy Engine (honest OTC disclosures)
-- Chronological Multi-Model Prediction Engine (Logistic Regression, Bagged Stump Forest, Gradient Boosted Stumps, Neural Sequence MLP, Brier-Weighted Ensemble across Tasks A–E)
-- Probability Calibration (Platt scaling, Isotonic PAV, Brier score, Log loss, ECE, Wilson 95% CIs, regime breakdown, and honest gating)
-- Event-Driven Chronological Backtester (bid/ask spread, slippage, commission, swap, conservative SL-before-TP intrabar resolution, CSV trade export, reproducibility hash)
-- Purged & Embargoed Walk-Forward Validation, Monte Carlo resampling (600 runs), Bootstrap 95% CIs, cost/slippage stress tests, and automated look-ahead leakage checks
-- Strictly Isolated Paper Trading Environment (real market reference prices, zero live broker order endpoints)
-- Independent Risk Engine (permanently prohibits martingale, unbounded grids, and lot doubling)
-- Immutable SQLite Prediction Log (protected by SQL triggers; auto-resolves pending outcomes as real future bars close)
-- Independent Technical Audit Suite (A–M) running directly against persisted real market bars in SQLite
-- Full Tauri 2 desktop config + Python FastAPI/PyTorch/XGBoost modules exported inside this archive
+## Priority 2 — Backtest, Risk & Paper Trading Fixes
+- Reconciled mid-to-mid gross P&L vs exact round-trip spread & slippage costs; fixed \`spreadPips === 0\` handling.
+- Added entry-bar SL/TP exit evaluation, strict NY 17:00 rollover swap count (3x Wednesday, skips weekends), and explicit error on unsupported non-USD cross conversions.
+- Removed hardcoded 20-lot cap / 0.5 margin haircut / 5% risk overshoot slack / forced 0.01 min-lot override.
+- Fixed mark-to-market floating equity to deduct accrued commission & swap; fixed Sharpe/Sortino annualization using \`sqrt(tradesPerYear)\`.
+- Wired real \`dataAgeSeconds\` from latest bar timestamp into \`/api/paper/order\`.
+
+## Priority 3 & 4 — Data Quality & Prediction Engine
+- CSV import stores \`tickVolume = 0\` (never fabricated \`100\`) when volume is omitted, with warnings.
+- Live feed discloses OHLC clamping counts in dataset notes.
+- Renamed \`neural_mlp\` to \`Neural MLP (Simplified Proxy)\` honestly.
+- Fixed ensemble inverse-Brier weighting to use validation predictions (\`yVal\`) instead of leaking \`yTest\`, and added horizon-matched embargoes on Tasks B & C.
+
+## Global Market Clock & Session Intelligence
+- Auto-detects user OS/browser IANA timezone (\`Intl.DateTimeFormat().resolvedOptions().timeZone\`) — zero hardcoded user location.
+- Supports manual timezone override, Reset-to-Auto, travel/OS timezone change polling, and 12h/24h toggle.
+- Separate schedules for Spot FX (24/5), Spot XAUUSD (broker-configurable), COMEX GC=F Futures (daily 17:00–18:00 ET break + holidays), and US Equities (NYSE/NASDAQ + holidays + early closes).
+- Real-data historical Session Analytics endpoint (\`/api/sessions/analytics/:symbol/:timeframe\`) with ATR, realized volatility, avg range, spread assumption flag, win rate + 95% Wilson CIs, expectancy, and max DD.
+- Realistic 3D beveled animated session & kill zone interface preserving all 18 dashboard navigation sections.
+
+## Known Limitations
+1. Yahoo Finance chart API provides no live bid/ask quotes or consolidated OTC Spot FX volume.
+2. \`XAUUSD\` uses COMEX Gold Futures (\`GC=F\`) as an explicitly disclosed proxy.
+3. Spreads shown in session analytics reflect configured fixed reference assumptions when zero variance is present.
+4. \`Neural MLP (Simplified Proxy)\` is a single-hidden-layer JS MLP proxy, not a deep PyTorch LSTM/Transformer trained on institutional tick archives.
+5. NOT approved for live real-money trading without broker tick data, multi-year out-of-sample testing, and independent regulatory review.
 `
   );
   root.file(

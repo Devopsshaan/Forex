@@ -39,6 +39,8 @@ import { runValidationSuite } from './server/validation.ts';
 import { closePaperPosition, getPaperAccountSnapshot, placePaperOrder } from './server/paperTrading.ts';
 import { executeIndependentAudit } from './server/audit.ts';
 import { buildProjectZipBuffer } from './server/zipExporter.ts';
+import { computeSessionAnalytics } from './server/sessionAnalytics.ts';
+import { evaluateInstrumentAvailability } from './src/shared/marketClock.ts';
 import type { DatasetMeta, StrategyId, Timeframe } from './src/shared/types.ts';
 
 const TIMEFRAMES: Timeframe[] = ['M1', 'M5', 'M15', 'M30', 'H1'];
@@ -213,6 +215,7 @@ const PaperOrderSchema = z.object({
   strategyId: z.enum(['trend_following', 'breakout', 'mean_reversion', 'momentum', 'neural_prediction', 'adaptive_ensemble']).default('trend_following'),
   slippagePips: z.number().min(0).max(10).default(0.2),
   isMartingaleAttempt: z.boolean().optional(),
+  acknowledgeHistorical: z.boolean().optional(),
 });
 
 async function startServer() {
@@ -630,6 +633,8 @@ async function startServer() {
       const ds = await ensureRealDataset(symbol, 'H1', false);
       const bars = getDatasetBars(ds.id);
       const latest = bars[bars.length - 1];
+      if (!latest) return res.status(404).json({ error: 'No real market bars available for paper execution.' });
+      const dataAgeSeconds = Math.max(0, Math.floor(Date.now() / 1000) - latest.timestamp);
       const outcome = placePaperOrder({
         symbol,
         direction: parsed.data.direction,
@@ -641,11 +646,44 @@ async function startServer() {
         requestedLots: parsed.data.requestedLots,
         strategyId: parsed.data.strategyId,
         isSyntheticPrice: false,
+        dataAgeSeconds,
         isMartingaleAttempt: parsed.data.isMartingaleAttempt,
       });
-      res.status(outcome.ok ? 200 : 422).json(outcome);
+      res.status(outcome.ok ? 200 : 422).json({ ...outcome, dataAgeSeconds, dataStatus: ds.status });
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : 'Paper order failed' });
+    }
+  });
+
+  // ── Session Analytics & Instrument Trading Calendars ───────────────────
+  app.get('/api/sessions/calendars', (_req, res) => {
+    const now = new Date();
+    const instruments = listInstruments().filter((i) => i.enabled);
+    const items = instruments.map((inst) => evaluateInstrumentAvailability(inst.symbol, inst.assetClass, now));
+    // Include reference schedules clearly separated from Spot FX
+    const reference = [
+      evaluateInstrumentAvailability('XAUUSD_SPOT_REF', 'METAL', now, 'SPOT_XAUUSD_BROKER'),
+      evaluateInstrumentAvailability('US_EQUITIES_REF', 'OTHER', now, 'US_EQUITIES'),
+    ];
+    res.json({ generatedAtUtc: now.toISOString(), instruments: items, reference });
+  });
+
+  app.get('/api/sessions/analytics/:symbol/:timeframe', async (req, res) => {
+    const sym = String(req.params.symbol).toUpperCase();
+    const tf = String(req.params.timeframe).toUpperCase() as Timeframe;
+    if (!TIMEFRAMES.includes(tf)) return res.status(400).json({ error: 'Invalid timeframe' });
+    const inst = listInstruments().find((i) => i.symbol === sym);
+    if (!inst) return res.status(404).json({ error: `Unknown instrument: ${sym}` });
+    const strategyParam = String(req.query.strategyId ?? 'trend_following') as StrategyId;
+    const strategyId = STRATEGIES.includes(strategyParam) ? strategyParam : 'trend_following';
+    try {
+      const ds = await ensureRealDataset(sym, tf, false);
+      if (ds.isSynthetic) return res.status(422).json({ error: 'Synthetic datasets are disallowed in session analytics.' });
+      const bars = getDatasetBars(ds.id);
+      const report = computeSessionAnalytics(bars, inst, ds, strategyId);
+      res.json(report);
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Session analytics failed' });
     }
   });
 
