@@ -40,6 +40,11 @@ import { closePaperPosition, getPaperAccountSnapshot, placePaperOrder } from './
 import { executeIndependentAudit } from './server/audit.ts';
 import { buildProjectZipBuffer } from './server/zipExporter.ts';
 import { computeSessionAnalytics } from './server/sessionAnalytics.ts';
+import {
+  buildRequiredCapitalTable,
+  extractTradeRMultiples,
+  runCompoundingSimulation,
+} from './server/compoundingLab.ts';
 import { evaluateInstrumentAvailability } from './src/shared/marketClock.ts';
 import type { DatasetMeta, StrategyId, Timeframe } from './src/shared/types.ts';
 
@@ -49,8 +54,14 @@ const STRATEGIES: StrategyId[] = [
   'breakout',
   'mean_reversion',
   'momentum',
+  'london_breakout',
+  'ny_momentum',
+  'ldn_ny_overlap',
+  'vol_regime_switch',
+  'mtf_confirm',
   'neural_prediction',
   'adaptive_ensemble',
+  'no_trade_baseline',
 ];
 
 function purgeSyntheticDatasets(): number {
@@ -173,7 +184,20 @@ const BacktestSchema = z.object({
   datasetId: z.string().max(120).optional(),
   symbol: z.string().min(3).max(12),
   timeframe: z.enum(['M1', 'M5', 'M15', 'M30', 'H1']),
-  strategyId: z.enum(['trend_following', 'breakout', 'mean_reversion', 'momentum', 'neural_prediction', 'adaptive_ensemble']),
+  strategyId: z.enum([
+    'trend_following',
+    'breakout',
+    'mean_reversion',
+    'momentum',
+    'london_breakout',
+    'ny_momentum',
+    'ldn_ny_overlap',
+    'vol_regime_switch',
+    'mtf_confirm',
+    'neural_prediction',
+    'adaptive_ensemble',
+    'no_trade_baseline',
+  ]),
   initialBalance: z.number().min(500).max(10_000_000),
   riskPerTradePct: z.number().min(0.1).max(5.0),
   maxLeverage: z.number().min(1).max(100),
@@ -212,7 +236,20 @@ const PaperOrderSchema = z.object({
   stopLoss: z.number().positive(),
   takeProfit: z.number().positive(),
   requestedLots: z.number().positive().max(20).optional(),
-  strategyId: z.enum(['trend_following', 'breakout', 'mean_reversion', 'momentum', 'neural_prediction', 'adaptive_ensemble']).default('trend_following'),
+  strategyId: z.enum([
+    'trend_following',
+    'breakout',
+    'mean_reversion',
+    'momentum',
+    'london_breakout',
+    'ny_momentum',
+    'ldn_ny_overlap',
+    'vol_regime_switch',
+    'mtf_confirm',
+    'neural_prediction',
+    'adaptive_ensemble',
+    'no_trade_baseline',
+  ]).default('trend_following'),
   slippagePips: z.number().min(0).max(10).default(0.2),
   isMartingaleAttempt: z.boolean().optional(),
   acknowledgeHistorical: z.boolean().optional(),
@@ -615,6 +652,103 @@ async function startServer() {
       res.json(report);
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : 'Validation failed' });
+    }
+  });
+
+  // ── Compounding & Risk-of-Ruin Laboratory ($500 / $1,000 Feasibility) ──
+  app.post('/api/compounding/run', async (req, res) => {
+    const schema = z.object({
+      symbol: z.string().min(3).max(12),
+      timeframe: z.enum(['M1', 'M5', 'M15', 'M30', 'H1']),
+      strategyId: z.enum([
+        'trend_following',
+        'breakout',
+        'mean_reversion',
+        'momentum',
+        'london_breakout',
+        'ny_momentum',
+        'ldn_ny_overlap',
+        'vol_regime_switch',
+        'mtf_confirm',
+        'neural_prediction',
+        'adaptive_ensemble',
+        'no_trade_baseline',
+      ]),
+      startingCapital: z.number().min(100).max(1_000_000).default(1000),
+      riskPerTradePct: z.number().min(0.1).max(5).default(1.0),
+      monthlyDeposit: z.number().min(0).max(100_000).default(0),
+      monthlyWithdrawal: z.number().min(0).max(100_000).default(0),
+      horizonMonths: z.number().int().min(1).max(120).default(24),
+      ruinThresholdPct: z.number().min(10).max(95).default(50),
+      iterations: z.number().int().min(100).max(3000).default(1000),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid compounding request', details: parsed.error.issues });
+
+    const p = parsed.data;
+    const inst = listInstruments().find((i) => i.symbol === p.symbol.toUpperCase());
+    if (!inst) return res.status(404).json({ error: `Unknown instrument: ${p.symbol}` });
+
+    try {
+      const ds = await ensureRealDataset(inst.symbol, p.timeframe, false);
+      if (ds.isSynthetic) return res.status(422).json({ error: 'Synthetic datasets are disallowed in compounding analysis.' });
+      const bars = getDatasetBars(ds.id);
+      const bt = runBacktest(
+        bars,
+        inst,
+        {
+          datasetId: ds.id,
+          symbol: inst.symbol,
+          timeframe: p.timeframe,
+          strategyId: p.strategyId,
+          initialBalance: 100000,
+          riskPerTradePct: 1.0,
+          maxLeverage: 30,
+          spreadPips: inst.typicalSpreadPips,
+          commissionPerLot: inst.commissionPerLot,
+          slippagePips: 0.2,
+          swapLongPerLot: inst.swapLongPerLot,
+          swapShortPerLot: inst.swapShortPerLot,
+          stopLossAtrMult: 1.5,
+          takeProfitAtrMult: 2.5,
+        },
+        ds.version,
+        ds.status,
+        false
+      );
+      const spanMonths = Math.max(0.5, (bars[bars.length - 1].timestamp - bars[0].timestamp) / (30.4375 * 86400));
+      const tradesPerMonth = Math.max(1, Math.round(bt.trades.length / spanMonths));
+      const rMultiples = extractTradeRMultiples(bt.trades, 100000, 1.0);
+      const simulation = runCompoundingSimulation(rMultiples, {
+        startingCapital: p.startingCapital,
+        riskPerTradePct: p.riskPerTradePct,
+        monthlyDeposit: p.monthlyDeposit,
+        monthlyWithdrawal: p.monthlyWithdrawal,
+        horizonMonths: p.horizonMonths,
+        tradesPerMonth,
+        ruinThresholdPct: p.ruinThresholdPct,
+        iterations: p.iterations,
+        seed: 42,
+      });
+      res.json({
+        symbol: inst.symbol,
+        timeframe: p.timeframe,
+        strategyId: p.strategyId,
+        datasetVersion: ds.version,
+        dataStatus: ds.status,
+        sourceBars: bars.length,
+        sourceTrades: bt.trades.length,
+        sourceReturnPct: bt.metrics.returnPct,
+        sourceProfitFactor: bt.metrics.profitFactor,
+        sourceMaxDdPct: bt.metrics.maxEquityDrawdownPct,
+        tradesPerMonthObserved: tradesPerMonth,
+        simulation,
+        requiredCapitalTable: buildRequiredCapitalTable([5000, 10000], [1, 2, 3, 5, 10, 20, 50]),
+        disclaimer:
+          'Bootstrap resampling over real historical closed-trade R-multiples only. Past historical trades do NOT guarantee future returns. Aspirational income targets ($5,000/$10,000/mo) are NOT promised outcomes.',
+      });
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Compounding analysis failed' });
     }
   });
 

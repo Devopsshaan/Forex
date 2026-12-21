@@ -225,8 +225,14 @@ export type StrategyId =
   | 'breakout'
   | 'mean_reversion'
   | 'momentum'
+  | 'london_breakout'
+  | 'ny_momentum'
+  | 'ldn_ny_overlap'
+  | 'vol_regime_switch'
+  | 'mtf_confirm'
   | 'neural_prediction'
-  | 'adaptive_ensemble';
+  | 'adaptive_ensemble'
+  | 'no_trade_baseline';
 
 export interface BacktestConfig {
   datasetId: string;

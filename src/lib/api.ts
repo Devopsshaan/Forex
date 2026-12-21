@@ -103,6 +103,77 @@ export interface SessionAnalyticsReport {
   generatedAtUtc: string;
 }
 
+export interface CompoundingResponse {
+  symbol: string;
+  timeframe: Timeframe;
+  strategyId: StrategyId;
+  datasetVersion: string;
+  dataStatus: DataSourceStatus;
+  sourceBars: number;
+  sourceTrades: number;
+  sourceReturnPct: number;
+  sourceProfitFactor: number | null;
+  sourceMaxDdPct: number;
+  tradesPerMonthObserved: number;
+  simulation: {
+    config: {
+      startingCapital: number;
+      riskPerTradePct: number;
+      monthlyDeposit: number;
+      monthlyWithdrawal: number;
+      horizonMonths: number;
+      tradesPerMonth: number;
+      ruinThresholdPct: number;
+      iterations: number;
+    };
+    sourceTradesCount: number;
+    sufficiency: 'SUFFICIENT' | 'INSUFFICIENT_DATA';
+    meanR: number;
+    stdR: number;
+    winRatePct: number;
+    expectancyPctPerTrade: number;
+    probRuinPct: number;
+    probFinishBelowStartPct: number;
+    probReach5kPct: number;
+    probReach10kPct: number;
+    probSustainWithdrawalPct: number;
+    p05EndBalance: number;
+    p25EndBalance: number;
+    p50EndBalance: number;
+    p75EndBalance: number;
+    p95EndBalance: number;
+    p50MaxDrawdownPct: number;
+    p95MaxDrawdownPct: number;
+    medianMonthlyReturnPct: number;
+    note: string;
+  };
+  requiredCapitalTable: Array<{
+    targetMonthlyIncomeUsd: number;
+    assumedMonthlyReturnPct: number;
+    requiredCapitalUsd: number;
+    requiredReturnOn500PctPerMonth: number;
+    requiredReturnOn1000PctPerMonth: number;
+    annualizedCompoundedPct: number;
+    feasibilityNote: string;
+  }>;
+  disclaimer: string;
+}
+
+export const ALL_STRATEGIES: StrategyId[] = [
+  'trend_following',
+  'breakout',
+  'mean_reversion',
+  'momentum',
+  'london_breakout',
+  'ny_momentum',
+  'ldn_ny_overlap',
+  'vol_regime_switch',
+  'mtf_confirm',
+  'neural_prediction',
+  'adaptive_ensemble',
+  'no_trade_baseline',
+];
+
 export const api = {
   getHealth: () =>
     request<{
@@ -238,6 +309,22 @@ export const api = {
     request<SessionAnalyticsReport>(
       `/api/sessions/analytics/${encodeURIComponent(symbol)}/${encodeURIComponent(timeframe)}?strategyId=${encodeURIComponent(strategyId)}`
     ),
+  runCompounding: (payload: {
+    symbol: string;
+    timeframe: Timeframe;
+    strategyId: StrategyId;
+    startingCapital: number;
+    riskPerTradePct: number;
+    monthlyDeposit: number;
+    monthlyWithdrawal: number;
+    horizonMonths: number;
+    ruinThresholdPct: number;
+    iterations?: number;
+  }) =>
+    request<CompoundingResponse>('/api/compounding/run', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };
 
 export function formatTs(unixSeconds: number | null | undefined): string {
@@ -278,8 +365,14 @@ export function strategyLabel(id: StrategyId): string {
     breakout: 'Donchian Breakout',
     mean_reversion: 'Mean Reversion (RSI)',
     momentum: 'ATR Momentum',
-    neural_prediction: 'Neural Prediction (Online)',
+    london_breakout: 'London Session Breakout',
+    ny_momentum: 'NY Session Momentum',
+    ldn_ny_overlap: 'London–NY Overlap',
+    vol_regime_switch: 'Volatility Regime Switch',
+    mtf_confirm: 'MTF Trend Confirm (EMA50/200)',
+    neural_prediction: 'Neural Prediction (Online Proxy)',
     adaptive_ensemble: 'Adaptive Regime Ensemble',
+    no_trade_baseline: 'No-Trade Baseline (0% Risk)',
   };
   return map[id] ?? id;
 }

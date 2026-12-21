@@ -10,7 +10,15 @@ import type {
   Timeframe,
   ValidationReport,
 } from '../../shared/types.ts';
-import { api, downloadCsv, formatTs, statusColorClass, strategyLabel } from '../../lib/api.ts';
+import {
+  ALL_STRATEGIES,
+  api,
+  downloadCsv,
+  formatTs,
+  statusColorClass,
+  strategyLabel,
+  type CompoundingResponse,
+} from '../../lib/api.ts';
 import { EquityCurveChart, MonthlyPnlChart, PressureSeriesChart, ReliabilityChart } from '../Charts.tsx';
 
 interface QuantViewProps {
@@ -430,7 +438,7 @@ export function StrategyLabView({ symbol, timeframe }: { symbol: string; timefra
             Strategy Laboratory — {symbol} {timeframe}
           </h2>
           <p className="text-xs text-slate-500">
-            Side-by-side chronological backtest across all 6 strategies using identical transaction costs, spread, slippage, and $100,000 balance.
+            Side-by-side chronological backtest across all {ALL_STRATEGIES.length} strategies (incl. session &amp; no-trade baseline) using identical costs and $100,000 balance.
             {res?.isSynthetic ? ' Currently evaluated on SYNTHETIC TEST FIXTURE.' : ''}
           </p>
         </div>
@@ -439,7 +447,7 @@ export function StrategyLabView({ symbol, timeframe }: { symbol: string; timefra
           disabled={busy}
           className="bg-cyan-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-40"
         >
-          {busy ? 'Running 6 Backtests...' : 'Re-run Comparison'}
+          {busy ? `Running ${ALL_STRATEGIES.length} Backtests...` : 'Re-run Comparison'}
         </button>
       </div>
 
@@ -588,7 +596,7 @@ export function BacktestingLabView({ symbol, timeframe }: { symbol: string; time
               onChange={(e) => setStrategyId(e.target.value as StrategyId)}
               className="mt-1 w-full border border-[#363a45] bg-[#090d16] px-2 py-1.5 text-xs text-slate-100"
             >
-              {(['trend_following', 'breakout', 'mean_reversion', 'momentum', 'neural_prediction', 'adaptive_ensemble'] as StrategyId[]).map((id) => (
+              {ALL_STRATEGIES.map((id) => (
                 <option key={id} value={id}>
                   {strategyLabel(id)}
                 </option>
@@ -774,7 +782,7 @@ export function AnalyticsValidationView({ symbol, timeframe }: { symbol: string;
             onChange={(e) => setStrategyId(e.target.value as StrategyId)}
             className="border border-[#363a45] bg-[#090d16] px-2.5 py-2 text-xs text-slate-100"
           >
-            {(['trend_following', 'breakout', 'mean_reversion', 'momentum', 'neural_prediction', 'adaptive_ensemble'] as StrategyId[]).map((id) => (
+            {ALL_STRATEGIES.map((id) => (
               <option key={id} value={id}>
                 {strategyLabel(id)}
               </option>
@@ -937,6 +945,288 @@ export function AnalyticsValidationView({ symbol, timeframe }: { symbol: string;
             </div>
           </div>
         </>
+      )}
+
+      <CompoundingLabPanel symbol={symbol} timeframe={timeframe} defaultStrategy={strategyId} />
+    </div>
+  );
+}
+
+function CompoundingLabPanel({
+  symbol,
+  timeframe,
+  defaultStrategy,
+}: {
+  symbol: string;
+  timeframe: Timeframe;
+  defaultStrategy: StrategyId;
+}) {
+  const [strategyId, setStrategyId] = useState<StrategyId>(defaultStrategy);
+  const [startingCapital, setStartingCapital] = useState(1000);
+  const [riskPerTradePct, setRiskPerTradePct] = useState(1.0);
+  const [monthlyDeposit, setMonthlyDeposit] = useState(0);
+  const [monthlyWithdrawal, setMonthlyWithdrawal] = useState(0);
+  const [horizonMonths, setHorizonMonths] = useState(24);
+  const [ruinThresholdPct, setRuinThresholdPct] = useState(50);
+  const [res, setRes] = useState<CompoundingResponse | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setStrategyId(defaultStrategy);
+  }, [defaultStrategy]);
+
+  const runSim = async (overrides?: Partial<{ startingCapital: number; monthlyWithdrawal: number }>) => {
+    setBusy(true);
+    setError(null);
+    const sc = overrides?.startingCapital ?? startingCapital;
+    const mw = overrides?.monthlyWithdrawal ?? monthlyWithdrawal;
+    if (overrides?.startingCapital !== undefined) setStartingCapital(sc);
+    if (overrides?.monthlyWithdrawal !== undefined) setMonthlyWithdrawal(mw);
+    try {
+      const out = await api.runCompounding({
+        symbol,
+        timeframe,
+        strategyId,
+        startingCapital: sc,
+        riskPerTradePct,
+        monthlyDeposit,
+        monthlyWithdrawal: mw,
+        horizonMonths,
+        ruinThresholdPct,
+        iterations: 1000,
+      });
+      setRes(out);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Compounding simulation failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="border border-[#2a2e39] bg-[#1e222d]">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#2a2e39] px-4 py-3">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-100">
+            Compounding &amp; Risk-of-Ruin Laboratory ($500 / $1,000 Feasibility)
+          </h3>
+          <p className="text-xs text-slate-500">
+            1,000-run seeded bootstrap over real closed-trade R-multiples ({symbol} {timeframe}). Tests aspirational $5,000 / $10,000 monthly targets without curve-fitting.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => runSim({ startingCapital: 500, monthlyWithdrawal: 0 })}
+            disabled={busy}
+            className="border border-[#2a2e39] bg-[#131722] px-2.5 py-1.5 font-mono text-[11px] text-slate-300 hover:border-[#2962ff] disabled:opacity-40"
+          >
+            $500 Accum
+          </button>
+          <button
+            onClick={() => runSim({ startingCapital: 1000, monthlyWithdrawal: 5000 })}
+            disabled={busy}
+            className="border border-[#2a2e39] bg-[#131722] px-2.5 py-1.5 font-mono text-[11px] text-[#f23645] hover:border-[#f23645] disabled:opacity-40"
+          >
+            $1k → $5k/mo WD
+          </button>
+          <button
+            onClick={() => runSim()}
+            disabled={busy}
+            className="bg-[#2962ff] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1e53e5] disabled:opacity-40"
+          >
+            {busy ? 'Simulating...' : 'Run 1,000-Path Sim'}
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 border-b border-[#2a2e39] bg-[#131722] p-4 md:grid-cols-4 lg:grid-cols-7">
+        <label className="text-[11px] text-slate-400">
+          Strategy
+          <select
+            value={strategyId}
+            onChange={(e) => setStrategyId(e.target.value as StrategyId)}
+            className="mt-1 w-full border border-[#2a2e39] bg-[#1e222d] px-2 py-1.5 text-xs text-slate-100"
+          >
+            {ALL_STRATEGIES.map((id) => (
+              <option key={id} value={id}>
+                {strategyLabel(id)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-[11px] text-slate-400">
+          Start Capital ($)
+          <input
+            type="number"
+            min={100}
+            value={startingCapital}
+            onChange={(e) => setStartingCapital(Number(e.target.value))}
+            className="mt-1 w-full border border-[#2a2e39] bg-[#1e222d] px-2 py-1.5 font-mono text-xs text-slate-100"
+          />
+        </label>
+        <label className="text-[11px] text-slate-400">
+          Risk % / Trade
+          <input
+            type="number"
+            step="0.25"
+            min={0.1}
+            max={5}
+            value={riskPerTradePct}
+            onChange={(e) => setRiskPerTradePct(Number(e.target.value))}
+            className="mt-1 w-full border border-[#2a2e39] bg-[#1e222d] px-2 py-1.5 font-mono text-xs text-slate-100"
+          />
+        </label>
+        <label className="text-[11px] text-slate-400">
+          Monthly Deposit ($)
+          <input
+            type="number"
+            min={0}
+            value={monthlyDeposit}
+            onChange={(e) => setMonthlyDeposit(Number(e.target.value))}
+            className="mt-1 w-full border border-[#2a2e39] bg-[#1e222d] px-2 py-1.5 font-mono text-xs text-slate-100"
+          />
+        </label>
+        <label className="text-[11px] text-slate-400">
+          Monthly Withdrawal ($)
+          <input
+            type="number"
+            min={0}
+            value={monthlyWithdrawal}
+            onChange={(e) => setMonthlyWithdrawal(Number(e.target.value))}
+            className="mt-1 w-full border border-[#2a2e39] bg-[#1e222d] px-2 py-1.5 font-mono text-xs text-slate-100"
+          />
+        </label>
+        <label className="text-[11px] text-slate-400">
+          Horizon (Months)
+          <input
+            type="number"
+            min={1}
+            max={120}
+            value={horizonMonths}
+            onChange={(e) => setHorizonMonths(Number(e.target.value))}
+            className="mt-1 w-full border border-[#2a2e39] bg-[#1e222d] px-2 py-1.5 font-mono text-xs text-slate-100"
+          />
+        </label>
+        <label className="text-[11px] text-slate-400">
+          Ruin DD Threshold %
+          <input
+            type="number"
+            min={10}
+            max={95}
+            value={ruinThresholdPct}
+            onChange={(e) => setRuinThresholdPct(Number(e.target.value))}
+            className="mt-1 w-full border border-[#2a2e39] bg-[#1e222d] px-2 py-1.5 font-mono text-xs text-slate-100"
+          />
+        </label>
+      </div>
+
+      {error && <div className="border-b border-[#2a2e39] bg-[#f23645]/10 px-4 py-2 text-xs text-[#f23645]">{error}</div>}
+
+      {!res ? (
+        <div className="px-4 py-6 text-xs text-slate-400">
+          Click <strong className="text-slate-200">Run 1,000-Path Sim</strong> (or a preset) to simulate compounding &amp; ruin probability from real closed-trade R-multiples on {symbol} {timeframe}.
+        </div>
+      ) : (
+        <div className="space-y-4 p-4">
+          <div className="grid grid-cols-2 gap-px border border-[#2a2e39] bg-[#2a2e39] md:grid-cols-3 lg:grid-cols-6">
+            {[
+              {
+                label: 'Prob Ruin',
+                value: `${res.simulation.probRuinPct.toFixed(1)}%`,
+                cls: res.simulation.probRuinPct >= 20 ? 'text-[#f23645]' : 'text-[#089981]',
+              },
+              {
+                label: 'Prob Below Start',
+                value: `${res.simulation.probFinishBelowStartPct.toFixed(1)}%`,
+                cls: res.simulation.probFinishBelowStartPct >= 50 ? 'text-[#f23645]' : 'text-slate-100',
+              },
+              {
+                label: 'Prob Reach $5k',
+                value: `${res.simulation.probReach5kPct.toFixed(1)}%`,
+                cls: res.simulation.probReach5kPct >= 20 ? 'text-[#089981]' : 'text-amber-400',
+              },
+              {
+                label: 'Prob Reach $10k',
+                value: `${res.simulation.probReach10kPct.toFixed(1)}%`,
+                cls: res.simulation.probReach10kPct >= 20 ? 'text-[#089981]' : 'text-amber-400',
+              },
+              {
+                label: 'Prob Sustain WD',
+                value: `${res.simulation.probSustainWithdrawalPct.toFixed(1)}%`,
+                cls: res.simulation.probSustainWithdrawalPct >= 80 ? 'text-[#089981]' : 'text-[#f23645]',
+              },
+              {
+                label: 'Source Mean R / Win %',
+                value: `${res.simulation.meanR >= 0 ? '+' : ''}${res.simulation.meanR.toFixed(3)}R · ${res.simulation.winRatePct.toFixed(1)}%`,
+                cls: res.simulation.meanR > 0 ? 'text-[#089981]' : 'text-[#f23645]',
+              },
+            ].map((k) => (
+              <div key={k.label} className="bg-[#131722] px-3 py-2.5">
+                <div className="text-[11px] text-slate-500">{k.label}</div>
+                <div className={`mt-0.5 font-mono text-sm font-semibold tabular-nums ${k.cls}`}>{k.value}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            <div className="border border-[#2a2e39] bg-[#131722] p-3 text-xs xl:col-span-5">
+              <div className="mb-2 font-semibold text-slate-200">Ending Balance Percentiles ({res.simulation.config.horizonMonths} mo)</div>
+              <div className="grid grid-cols-3 gap-2 font-mono text-[11px] tabular-nums">
+                <div>
+                  <div className="text-slate-500">P05 (Tail)</div>
+                  <div className="text-[#f23645]">${res.simulation.p05EndBalance.toLocaleString()}</div>
+                </div>
+                <div>
+                  <div className="text-slate-500">P50 (Median)</div>
+                  <div className="text-slate-100">${res.simulation.p50EndBalance.toLocaleString()}</div>
+                </div>
+                <div>
+                  <div className="text-slate-500">P95 (Upper)</div>
+                  <div className="text-[#089981]">${res.simulation.p95EndBalance.toLocaleString()}</div>
+                </div>
+              </div>
+              <div className="mt-3 border-t border-[#2a2e39] pt-2 text-[11px] text-slate-400">
+                Source: {res.sourceBars} bars · {res.sourceTrades} trades ({res.tradesPerMonthObserved}/mo) · P50 Max DD{' '}
+                <span className="font-mono text-amber-400">{res.simulation.p50MaxDrawdownPct.toFixed(1)}%</span> · P95 Max DD{' '}
+                <span className="font-mono text-[#f23645]">{res.simulation.p95MaxDrawdownPct.toFixed(1)}%</span>
+              </div>
+              <div className="mt-2 text-[11px] text-amber-300/90">{res.simulation.note}</div>
+            </div>
+
+            <div className="overflow-x-auto border border-[#2a2e39] bg-[#131722] xl:col-span-7">
+              <div className="border-b border-[#2a2e39] px-3 py-2 text-xs font-semibold text-slate-200">
+                Required Starting Capital Table ($5,000 &amp; $10,000 Monthly Income Targets)
+              </div>
+              <table className="w-full text-left font-mono text-[11px] tabular-nums">
+                <thead className="border-b border-[#2a2e39] text-slate-500">
+                  <tr>
+                    <th className="px-3 py-1.5">Target/mo</th>
+                    <th className="px-3 py-1.5 text-right">Return/mo</th>
+                    <th className="px-3 py-1.5 text-right">Req. Capital</th>
+                    <th className="px-3 py-1.5 text-right">Req on $500</th>
+                    <th className="px-3 py-1.5 text-right">Req on $1,000</th>
+                    <th className="px-3 py-1.5">Assessment</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#222631]">
+                  {res.requiredCapitalTable.map((row) => (
+                    <tr key={`${row.targetMonthlyIncomeUsd}-${row.assumedMonthlyReturnPct}`} className="hover:bg-[#1e222d]">
+                      <td className="px-3 py-1.5 text-slate-200">${row.targetMonthlyIncomeUsd.toLocaleString()}</td>
+                      <td className="px-3 py-1.5 text-right text-cyan-300">{row.assumedMonthlyReturnPct}%</td>
+                      <td className="px-3 py-1.5 text-right font-semibold text-slate-100">${row.requiredCapitalUsd.toLocaleString()}</td>
+                      <td className="px-3 py-1.5 text-right text-[#f23645]">{row.requiredReturnOn500PctPerMonth}%/mo</td>
+                      <td className="px-3 py-1.5 text-right text-[#f23645]">{row.requiredReturnOn1000PctPerMonth}%/mo</td>
+                      <td className="px-3 py-1.5 font-sans text-[10px] text-slate-400">{row.feasibilityNote}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="border-t border-[#2a2e39] pt-2 text-[11px] text-slate-500">{res.disclaimer}</div>
+        </div>
       )}
     </div>
   );

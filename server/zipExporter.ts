@@ -50,6 +50,8 @@ export async function buildProjectZipBuffer(latestAudit?: AuditReport | null): P
   addDirRecursively(zip, root, 'src', ignore);
   addDirRecursively(zip, root, 'server', ignore);
   addDirRecursively(zip, root, 'tests', ignore);
+  addDirRecursively(zip, root, 'scripts', ignore);
+  addDirRecursively(zip, root, 'reports', ignore);
 
   for (const f of ['.gitignore', 'package.json', 'tsconfig.json', 'vite.config.ts', 'index.html', 'metadata.json', '.env.example', 'server.ts']) {
     const content = readFileSafe(f);
@@ -605,10 +607,12 @@ def test_risk_anti_martingale_defaults():
 `
   );
 
-  // documentation/ & IMPLEMENTATION-STATUS.md
+  // documentation/ & IMPLEMENTATION-STATUS.md (prefer generated profitability study version when available)
+  const studyStatus = readFileSafe('reports/IMPLEMENTATION-STATUS.md');
   root.file(
     'IMPLEMENTATION-STATUS.md',
-    `# FOREX EMPIRE — Implementation Status & Audit Summary
+    studyStatus ??
+      `# FOREX EMPIRE — Implementation Status & Audit Summary
 
 Generated: ${new Date().toISOString()}
 Software Version: 2.0.0-audited

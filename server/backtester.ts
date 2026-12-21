@@ -11,18 +11,22 @@ import type {
   StrategyId,
 } from '../src/shared/types.ts';
 import { buildFeatureMatrix, classifyRegime, computeAtr, computeEma, computeRsi } from './features.ts';
+import { MARKET_CENTERS, getZonedParts, isMarketCenterOpenAt } from '../src/shared/marketClock.ts';
 
 function computeSignalAt(
   i: number,
   bars: OHLCBar[],
   emaFast: number[],
   emaSlow: number[],
+  ema50: number[],
+  ema200: number[],
   rsi: number[],
   atr: number[],
   strategyId: StrategyId,
   params: Record<string, number>,
   neuralScores: Map<number, number>
 ): 'LONG' | 'SHORT' | 'FLAT' {
+  if (strategyId === 'no_trade_baseline') return 'FLAT';
   if (i < 52) return 'FLAT';
   const b = bars[i];
   const prev = bars[i - 1];
@@ -62,6 +66,72 @@ function computeSignalAt(
     const threshold = atr[i] * 0.9;
     if (ret > threshold && prev.close <= bars[i - momBars - 1].close + threshold) return 'LONG';
     if (ret < -threshold && prev.close >= bars[i - momBars - 1].close - threshold) return 'SHORT';
+    return 'FLAT';
+  }
+
+  if (strategyId === 'london_breakout') {
+    const dt = new Date(b.timestamp * 1000);
+    const ldnCenter = MARKET_CENTERS[2]; // Europe/London
+    if (!isMarketCenterOpenAt(ldnCenter, dt)) return 'FLAT';
+    const ldnParts = getZonedParts(dt, ldnCenter.timeZone);
+    if (ldnParts.hour < 8 || ldnParts.hour > 11) return 'FLAT';
+    let maxH = -Infinity;
+    let minL = Infinity;
+    for (let j = Math.max(0, i - 8); j < i; j++) {
+      if (bars[j].high > maxH) maxH = bars[j].high;
+      if (bars[j].low < minL) minL = bars[j].low;
+    }
+    if (b.close > maxH && emaFast[i] >= emaSlow[i]) return 'LONG';
+    if (b.close < minL && emaFast[i] <= emaSlow[i]) return 'SHORT';
+    return 'FLAT';
+  }
+
+  if (strategyId === 'ny_momentum') {
+    const dt = new Date(b.timestamp * 1000);
+    const nyCenter = MARKET_CENTERS[3]; // America/New_York
+    if (!isMarketCenterOpenAt(nyCenter, dt)) return 'FLAT';
+    const nyParts = getZonedParts(dt, nyCenter.timeZone);
+    if (nyParts.hour < 8 || nyParts.hour > 12) return 'FLAT';
+    const ret = b.close - bars[i - 4].close;
+    const thresh = atr[i] * 0.75;
+    if (ret > thresh && b.close > emaFast[i]) return 'LONG';
+    if (ret < -thresh && b.close < emaFast[i]) return 'SHORT';
+    return 'FLAT';
+  }
+
+  if (strategyId === 'ldn_ny_overlap') {
+    const dt = new Date(b.timestamp * 1000);
+    if (!isMarketCenterOpenAt(MARKET_CENTERS[2], dt) || !isMarketCenterOpenAt(MARKET_CENTERS[3], dt)) {
+      return 'FLAT';
+    }
+    const crossUp = emaFast[i] > emaSlow[i] && prev.close <= emaFast[i - 1] && b.close > emaFast[i];
+    const crossDown = emaFast[i] < emaSlow[i] && prev.close >= emaFast[i - 1] && b.close < emaFast[i];
+    if (crossUp && rsi[i] > 48 && rsi[i] < 72) return 'LONG';
+    if (crossDown && rsi[i] < 52 && rsi[i] > 28) return 'SHORT';
+    return 'FLAT';
+  }
+
+  if (strategyId === 'vol_regime_switch') {
+    const regime = classifyRegime(emaFast[i], emaSlow[i], atr[i], atr[Math.max(0, i - 14)], b.close);
+    if (regime === 'HIGH_VOL_CHOP') return 'FLAT';
+    if (regime === 'TRENDING_UP' && emaFast[i - 1] <= emaSlow[i - 1] && emaFast[i] > emaSlow[i]) return 'LONG';
+    if (regime === 'TRENDING_DOWN' && emaFast[i - 1] >= emaSlow[i - 1] && emaFast[i] < emaSlow[i]) return 'SHORT';
+    if (regime === 'RANGING_LOW_VOL') {
+      if (rsi[i - 1] <= 30 && rsi[i] > 30) return 'LONG';
+      if (rsi[i - 1] >= 70 && rsi[i] < 70) return 'SHORT';
+    }
+    return 'FLAT';
+  }
+
+  if (strategyId === 'mtf_confirm') {
+    // Higher-timeframe trend proxy via EMA50/EMA200 alignment (strictly backward-looking)
+    if (i < 205) return 'FLAT';
+    const htfUp = ema50[i] > ema200[i] && b.close > ema200[i];
+    const htfDown = ema50[i] < ema200[i] && b.close < ema200[i];
+    const crossUp = emaFast[i - 1] <= emaSlow[i - 1] && emaFast[i] > emaSlow[i];
+    const crossDown = emaFast[i - 1] >= emaSlow[i - 1] && emaFast[i] < emaSlow[i];
+    if (htfUp && crossUp) return 'LONG';
+    if (htfDown && crossDown) return 'SHORT';
     return 'FLAT';
   }
 
@@ -126,43 +196,44 @@ function buildCausalNeuralScores(bars: OHLCBar[]): Map<number, number> {
   return scores;
 }
 
-function getNyRolloverDateKey(epochSec: number): { year: number; month: number; day: number; weekday: string } {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/New_York',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    weekday: 'short',
-  }).formatToParts(new Date(epochSec * 1000));
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
-  return { year: Number(get('year')), month: Number(get('month')), day: Number(get('day')), weekday: get('weekday') };
+const _nyHourFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', hour12: false });
+const _nyWeekdayFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short' });
+const _rolloverCache = new Map<number, { ts: number; units: number } | null>();
+
+function getRolloverEventForUtcDay(dayTs: number): { ts: number; units: number } | null {
+  const cached = _rolloverCache.get(dayTs);
+  if (cached !== undefined) return cached;
+  let found: { ts: number; units: number } | null = null;
+  for (const candidateHour of [21, 22]) {
+    const ts = dayTs + candidateHour * 3600;
+    const nyHour = Number(_nyHourFmt.format(new Date(ts * 1000))) % 24;
+    if (nyHour === 17) {
+      const wd = _nyWeekdayFmt.format(new Date(ts * 1000));
+      if (wd === 'Sat' || wd === 'Sun') {
+        found = null;
+      } else {
+        found = { ts, units: wd === 'Wed' ? 3 : 1 };
+      }
+      break;
+    }
+  }
+  _rolloverCache.set(dayTs, found);
+  return found;
 }
 
 /**
  * Counts FX rollover nights (17:00 America/New_York) crossed between entrySec and exitSec.
  * Applies standard triple swap on Wednesday rollover (covering Sat+Sun settlement) and skips Fri->Sun.
+ * Day-level cached so 17,000+ bar backtests execute in milliseconds.
  */
 export function countRolloverUnits(entrySec: number, exitSec: number): number {
   if (exitSec <= entrySec) return 0;
-  // Advance hour-by-hour only for short windows; for longer spans step day-by-day at 22:00/21:00 UTC via NY clock
   let units = 0;
   const startDay = Math.floor(entrySec / 86400) * 86400;
-  for (let dayTs = startDay; dayTs <= exitSec + 86400; dayTs += 86400) {
-    // Locate exact UTC instant of 17:00 America/New_York on this calendar day (handles EST/EDT automatically)
-    // Check 21:00 UTC (EDT) and 22:00 UTC (EST)
-    for (const candidateHour of [21, 22]) {
-      const ts = dayTs + candidateHour * 3600;
-      if (ts <= entrySec || ts > exitSec) continue;
-      const nyHour = Number(
-        new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', hour12: false }).format(
-          new Date(ts * 1000)
-        )
-      ) % 24;
-      if (nyHour === 17) {
-        const wd = getNyRolloverDateKey(ts).weekday;
-        if (wd === 'Sat' || wd === 'Sun') continue;
-        units += wd === 'Wed' ? 3 : 1;
-      }
+  for (let dayTs = startDay; dayTs <= exitSec; dayTs += 86400) {
+    const ev = getRolloverEventForUtcDay(dayTs);
+    if (ev && ev.ts > entrySec && ev.ts <= exitSec) {
+      units += ev.units;
     }
   }
   return units;
@@ -197,6 +268,7 @@ export function runBacktest(
   const emaFast = computeEma(closes, fastPeriod);
   const emaSlow = computeEma(closes, slowPeriod);
   const ema50 = computeEma(closes, 50);
+  const ema200 = computeEma(closes, 200);
   const atr = computeAtr(bars, 14);
   const rsi = computeRsi(closes, 14);
 
@@ -358,6 +430,8 @@ export function runBacktest(
         bars,
         emaFast,
         emaSlow,
+        ema50,
+        ema200,
         rsi,
         atr,
         config.strategyId,

@@ -402,5 +402,112 @@ test('Instrument calendars enforce weekends, COMEX daily break, US holidays, and
   assert.ok(early.size >= 2);
 });
 
+// ── New Strategy & Compounding / Risk-of-Ruin Tests ──────────────────────
+import {
+  buildRequiredCapitalTable,
+  runCompoundingSimulation,
+} from '../server/compoundingLab.ts';
+
+test('Backtester no_trade_baseline produces strictly zero trades, 0% return, and 0% drawdown', () => {
+  const res = runBacktest(
+    fixture.bars,
+    eurusd,
+    {
+      datasetId: fixture.meta.id,
+      symbol: 'EURUSD',
+      timeframe: 'H1',
+      strategyId: 'no_trade_baseline',
+      initialBalance: 1000,
+      riskPerTradePct: 1,
+      maxLeverage: 30,
+      spreadPips: 1,
+      commissionPerLot: 7,
+      slippagePips: 0.2,
+      swapLongPerLot: -5,
+      swapShortPerLot: 1,
+      stopLossAtrMult: 1.5,
+      takeProfitAtrMult: 2.5,
+    },
+    fixture.meta.version,
+    'SIMULATED',
+    true
+  );
+  assert.equal(res.metrics.totalTrades, 0);
+  assert.equal(res.metrics.returnPct, 0);
+  assert.equal(res.metrics.maxEquityDrawdownPct, 0);
+  assert.equal(res.metrics.finalBalance, 1000);
+});
+
+test('Session and regime strategies execute deterministically without errors', () => {
+  for (const strategyId of ['london_breakout', 'ny_momentum', 'ldn_ny_overlap', 'vol_regime_switch', 'mtf_confirm'] as const) {
+    const r = runBacktest(
+      fixture.bars,
+      eurusd,
+      {
+        datasetId: fixture.meta.id,
+        symbol: 'EURUSD',
+        timeframe: 'H1',
+        strategyId,
+        initialBalance: 100000,
+        riskPerTradePct: 1,
+        maxLeverage: 30,
+        spreadPips: 1,
+        commissionPerLot: 7,
+        slippagePips: 0.2,
+        swapLongPerLot: -5,
+        swapShortPerLot: 1,
+        stopLossAtrMult: 1.5,
+        takeProfitAtrMult: 2.5,
+      },
+      fixture.meta.version,
+      'SIMULATED',
+      true
+    );
+    assert.ok(Number.isFinite(r.metrics.finalBalance));
+    assert.ok(r.metrics.maxEquityDrawdownPct >= 0);
+  }
+});
+
+test('Compounding lab required-capital math, determinism, zero-trade baseline & ruin bounds', () => {
+  const table = buildRequiredCapitalTable([5000, 10000], [1, 10]);
+  const row5k1pct = table.find((r) => r.targetMonthlyIncomeUsd === 5000 && r.assumedMonthlyReturnPct === 1)!;
+  assert.equal(row5k1pct.requiredCapitalUsd, 500000);
+  assert.equal(row5k1pct.requiredReturnOn500PctPerMonth, 1000);
+  assert.equal(row5k1pct.requiredReturnOn1000PctPerMonth, 500);
+
+  const flat = runCompoundingSimulation([], {
+    startingCapital: 1000,
+    riskPerTradePct: 1,
+    monthlyDeposit: 0,
+    monthlyWithdrawal: 0,
+    horizonMonths: 12,
+    tradesPerMonth: 10,
+    ruinThresholdPct: 50,
+    iterations: 100,
+    seed: 7,
+  });
+  assert.equal(flat.sufficiency, 'INSUFFICIENT_DATA');
+  assert.equal(flat.p50EndBalance, 1000);
+
+  const losingR = [-1, -1, -0.8, 0.5, -1, -0.9, -1, 0.2];
+  const cfg = {
+    startingCapital: 1000,
+    riskPerTradePct: 5,
+    monthlyDeposit: 0,
+    monthlyWithdrawal: 0,
+    horizonMonths: 12,
+    tradesPerMonth: 10,
+    ruinThresholdPct: 50,
+    iterations: 200,
+    seed: 42,
+  };
+  const s1 = runCompoundingSimulation(losingR, cfg);
+  const s2 = runCompoundingSimulation(losingR, cfg);
+  assert.deepEqual(s1, s2);
+  assert.ok(s1.probRuinPct > 80);
+  assert.ok(s1.probFinishBelowStartPct >= s1.probRuinPct);
+  assert.ok(s1.p05EndBalance <= s1.p50EndBalance && s1.p50EndBalance <= s1.p95EndBalance);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

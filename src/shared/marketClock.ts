@@ -116,6 +116,42 @@ export const COMMON_TIMEZONES: Array<{ id: string; label: string }> = [
   { id: 'America/Toronto', label: 'Toronto (America/Toronto)' },
 ];
 
+const _zonedPartsFormatters = new Map<string, Intl.DateTimeFormat>();
+const _shortOffsetFormatters = new Map<string, Intl.DateTimeFormat>();
+const _validTzCache = new Map<string, boolean>();
+
+function getPartsFormatter(timeZone: string): Intl.DateTimeFormat {
+  let fmt = _zonedPartsFormatters.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      weekday: 'short',
+      hour12: false,
+      timeZoneName: 'short',
+    });
+    _zonedPartsFormatters.set(timeZone, fmt);
+  }
+  return fmt;
+}
+
+function getOffsetFormatter(timeZone: string): Intl.DateTimeFormat {
+  let fmt = _shortOffsetFormatters.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      timeZoneName: 'shortOffset',
+    });
+    _shortOffsetFormatters.set(timeZone, fmt);
+  }
+  return fmt;
+}
+
 export function detectSystemTimeZone(): string {
   try {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -127,10 +163,14 @@ export function detectSystemTimeZone(): string {
 }
 
 export function isValidIanaTimeZone(tz: string): boolean {
+  const cached = _validTzCache.get(tz);
+  if (cached !== undefined) return cached;
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: tz }).format(new Date());
+    _validTzCache.set(tz, true);
     return true;
   } catch {
+    _validTzCache.set(tz, false);
     return false;
   }
 }
@@ -160,18 +200,7 @@ const WEEKDAY_MAP: Record<string, number> = {
 
 export function getZonedParts(date: Date, timeZone: string): ZonedDateParts {
   const safeTz = isValidIanaTimeZone(timeZone) ? timeZone : 'UTC';
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: safeTz,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    weekday: 'short',
-    hour12: false,
-    timeZoneName: 'short',
-  }).formatToParts(date);
+  const parts = getPartsFormatter(safeTz).formatToParts(date);
 
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
   const weekday = get('weekday');
@@ -192,10 +221,7 @@ export function getZonedParts(date: Date, timeZone: string): ZonedDateParts {
 
 export function getUtcOffsetMinutes(date: Date, timeZone: string): number {
   try {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      timeZoneName: 'shortOffset',
-    }).formatToParts(date);
+    const parts = getOffsetFormatter(timeZone).formatToParts(date);
     const val = parts.find((p) => p.type === 'timeZoneName')?.value ?? 'GMT';
     if (val === 'GMT' || val === 'UTC') return 0;
     const m = val.match(/^GMT([+-])(\d{1,2})(?::(\d{2}))?$/);

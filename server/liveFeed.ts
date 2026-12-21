@@ -80,9 +80,12 @@ export function getMappedTicker(instrument: InstrumentConfig): { yahooTicker: st
 export async function fetchRealMarketBars(
   instrument: InstrumentConfig,
   timeframe: Timeframe,
-  forceRefresh = false
+  forceRefresh = false,
+  overrideRange?: string
 ): Promise<{ meta: DatasetMeta; bars: OHLCBar[]; ageSeconds: number; regularMarketPrice: number | null; volumeReported: boolean }> {
-  const cacheKey = `${instrument.symbol}_${timeframe}`;
+  const iv = INTERVAL_CONFIG[timeframe];
+  const range = overrideRange ?? iv.range;
+  const cacheKey = `${instrument.symbol}_${timeframe}_${range}`;
   const nowMs = Date.now();
   const lastFetched = fetchCooldown.get(cacheKey) ?? 0;
   if (!forceRefresh && nowMs - lastFetched < 15_000) {
@@ -90,8 +93,7 @@ export async function fetchRealMarketBars(
   }
 
   const mapping = getMappedTicker(instrument);
-  const iv = INTERVAL_CONFIG[timeframe];
-  const url = `${YAHOO_HOST}${encodeURIComponent(mapping.yahooTicker)}?interval=${iv.interval}&range=${iv.range}`;
+  const url = `${YAHOO_HOST}${encodeURIComponent(mapping.yahooTicker)}?interval=${iv.interval}&range=${encodeURIComponent(range)}`;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10_000);

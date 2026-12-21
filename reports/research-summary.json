@@ -1,0 +1,1897 @@
+{
+  "generatedAtUtc": "2026-12-21T15:58:55.973Z",
+  "runtimeSeconds": 23.45,
+  "verdict": "RESEARCH ONLY",
+  "liveBrokerExecutionEnabled": false,
+  "xauSpotProbe": {
+    "ok": false,
+    "status": 404,
+    "bars": 0,
+    "error": "HTTP 404"
+  },
+  "coverageRows": [
+    {
+      "symbol": "EURUSD",
+      "ticker": "EURUSD=X",
+      "timeframe": "H1",
+      "range": "730d",
+      "bars": 17288,
+      "startUtc": "2024-03-05 00:00",
+      "endUtc": "2026-12-21 15:58",
+      "missingBars": 64,
+      "invalidOhlc": 225,
+      "dupes": 0,
+      "volBarsPct": "0.0%",
+      "bidAsk": "NO (mid/last only; fixed spread assumption)",
+      "notes": "OTC FX; no consolidated volume"
+    },
+    {
+      "symbol": "GBPUSD",
+      "ticker": "GBPUSD=X",
+      "timeframe": "H1",
+      "range": "730d",
+      "bars": 17290,
+      "startUtc": "2024-03-05 00:00",
+      "endUtc": "2026-12-21 15:58",
+      "missingBars": 44,
+      "invalidOhlc": 223,
+      "dupes": 0,
+      "volBarsPct": "0.0%",
+      "bidAsk": "NO (mid/last only; fixed spread assumption)",
+      "notes": "OTC FX; no consolidated volume"
+    },
+    {
+      "symbol": "USDJPY",
+      "ticker": "USDJPY=X",
+      "timeframe": "H1",
+      "range": "730d",
+      "bars": 17175,
+      "startUtc": "2024-03-05 00:00",
+      "endUtc": "2026-12-21 15:58",
+      "missingBars": 20,
+      "invalidOhlc": 338,
+      "dupes": 0,
+      "volBarsPct": "0.0%",
+      "bidAsk": "NO (mid/last only; fixed spread assumption)",
+      "notes": "OTC FX; no consolidated volume"
+    },
+    {
+      "symbol": "AUDUSD",
+      "ticker": "AUDUSD=X",
+      "timeframe": "H1",
+      "range": "730d",
+      "bars": 17359,
+      "startUtc": "2024-03-05 00:00",
+      "endUtc": "2026-12-21 15:58",
+      "missingBars": 8,
+      "invalidOhlc": 154,
+      "dupes": 0,
+      "volBarsPct": "0.0%",
+      "bidAsk": "NO (mid/last only; fixed spread assumption)",
+      "notes": "OTC FX; no consolidated volume"
+    },
+    {
+      "symbol": "USDCAD",
+      "ticker": "USDCAD=X",
+      "timeframe": "H1",
+      "range": "730d",
+      "bars": 17367,
+      "startUtc": "2024-03-05 00:00",
+      "endUtc": "2026-12-21 15:58",
+      "missingBars": 6,
+      "invalidOhlc": 146,
+      "dupes": 0,
+      "volBarsPct": "0.0%",
+      "bidAsk": "NO (mid/last only; fixed spread assumption)",
+      "notes": "OTC FX; no consolidated volume"
+    },
+    {
+      "symbol": "USDCHF",
+      "ticker": "USDCHF=X",
+      "timeframe": "H1",
+      "range": "730d",
+      "bars": 17219,
+      "startUtc": "2024-03-05 00:00",
+      "endUtc": "2026-12-21 15:58",
+      "missingBars": 42,
+      "invalidOhlc": 294,
+      "dupes": 0,
+      "volBarsPct": "0.0%",
+      "bidAsk": "NO (mid/last only; fixed spread assumption)",
+      "notes": "OTC FX; no consolidated volume"
+    },
+    {
+      "symbol": "NZDUSD",
+      "ticker": "NZDUSD=X",
+      "timeframe": "H1",
+      "range": "730d",
+      "bars": 17360,
+      "startUtc": "2024-03-05 00:00",
+      "endUtc": "2026-12-21 15:58",
+      "missingBars": 10,
+      "invalidOhlc": 153,
+      "dupes": 0,
+      "volBarsPct": "0.0%",
+      "bidAsk": "NO (mid/last only; fixed spread assumption)",
+      "notes": "OTC FX; no consolidated volume"
+    },
+    {
+      "symbol": "XAUUSD",
+      "ticker": "GC=F (COMEX proxy)",
+      "timeframe": "H1",
+      "range": "730d",
+      "bars": 13771,
+      "startUtc": "2024-07-31 04:00",
+      "endUtc": "2026-12-21 15:48",
+      "missingBars": 515,
+      "invalidOhlc": 3624,
+      "dupes": 0,
+      "volBarsPct": "96.4%",
+      "bidAsk": "NO (mid/last only; fixed spread assumption)",
+      "notes": "Futures proxy; daily 17:00-18:00 ET break"
+    }
+  ],
+  "intradayProbes": [
+    {
+      "symbol": "EURUSD",
+      "ticker": "EURUSD=X",
+      "timeframe": "M30",
+      "range": "60d",
+      "ok": true,
+      "status": 200,
+      "bars": 2865,
+      "start": "2026-09-28 23:00",
+      "end": "2026-12-21 15:58"
+    },
+    {
+      "symbol": "EURUSD",
+      "ticker": "EURUSD=X",
+      "timeframe": "M15",
+      "range": "60d",
+      "ok": true,
+      "status": 200,
+      "bars": 5729,
+      "start": "2026-09-28 23:00",
+      "end": "2026-12-21 15:58"
+    },
+    {
+      "symbol": "EURUSD",
+      "ticker": "EURUSD=X",
+      "timeframe": "M5",
+      "range": "60d",
+      "ok": true,
+      "status": 200,
+      "bars": 17185,
+      "start": "2026-09-28 23:00",
+      "end": "2026-12-21 15:58"
+    },
+    {
+      "symbol": "EURUSD",
+      "ticker": "EURUSD=X",
+      "timeframe": "M1",
+      "range": "7d",
+      "ok": true,
+      "status": 200,
+      "bars": 9594,
+      "start": "2026-12-11 00:00",
+      "end": "2026-12-21 15:58"
+    },
+    {
+      "symbol": "XAUUSD (GC=F)",
+      "ticker": "GC=F",
+      "timeframe": "M30",
+      "range": "60d",
+      "ok": true,
+      "status": 200,
+      "bars": 2817,
+      "start": "2026-10-12 04:00",
+      "end": "2026-12-21 15:48"
+    },
+    {
+      "symbol": "XAUUSD (GC=F)",
+      "ticker": "GC=F",
+      "timeframe": "M15",
+      "range": "60d",
+      "ok": true,
+      "status": 200,
+      "bars": 5632,
+      "start": "2026-10-12 04:00",
+      "end": "2026-12-21 15:48"
+    },
+    {
+      "symbol": "XAUUSD (GC=F)",
+      "ticker": "GC=F",
+      "timeframe": "M5",
+      "range": "60d",
+      "ok": true,
+      "status": 200,
+      "bars": 16890,
+      "start": "2026-10-12 04:00",
+      "end": "2026-12-21 15:48"
+    },
+    {
+      "symbol": "XAUUSD (GC=F)",
+      "ticker": "GC=F",
+      "timeframe": "M1",
+      "range": "7d",
+      "ok": true,
+      "status": 200,
+      "bars": 9284,
+      "start": "2026-12-14 05:00",
+      "end": "2026-12-21 15:48"
+    }
+  ],
+  "strategyAggregates": [
+    {
+      "strategyId": "vol_regime_switch",
+      "totalOosTrades": 20,
+      "posOosPairs": 3,
+      "avgFullReturnPct": -1.37,
+      "avgOosReturnPct": 0.02,
+      "avgOosPf": 1.214,
+      "avgOosDdPct": 1.75,
+      "avgOosSharpe": -387.31
+    },
+    {
+      "strategyId": "no_trade_baseline",
+      "totalOosTrades": 0,
+      "posOosPairs": 0,
+      "avgFullReturnPct": 0,
+      "avgOosReturnPct": 0,
+      "avgOosPf": null,
+      "avgOosDdPct": 0,
+      "avgOosSharpe": 0
+    },
+    {
+      "strategyId": "mtf_confirm",
+      "totalOosTrades": 676,
+      "posOosPairs": 4,
+      "avgFullReturnPct": -30.59,
+      "avgOosReturnPct": -0.26,
+      "avgOosPf": 1.018,
+      "avgOosDdPct": 14.35,
+      "avgOosSharpe": -0.071
+    },
+    {
+      "strategyId": "london_breakout",
+      "totalOosTrades": 752,
+      "posOosPairs": 2,
+      "avgFullReturnPct": -23.29,
+      "avgOosReturnPct": -4.41,
+      "avgOosPf": 1.01,
+      "avgOosDdPct": 16.89,
+      "avgOosSharpe": -0.386
+    },
+    {
+      "strategyId": "ldn_ny_overlap",
+      "totalOosTrades": 592,
+      "posOosPairs": 0,
+      "avgFullReturnPct": -22.21,
+      "avgOosReturnPct": -11.28,
+      "avgOosPf": 0.775,
+      "avgOosDdPct": 18.86,
+      "avgOosSharpe": -1.21
+    },
+    {
+      "strategyId": "mean_reversion",
+      "totalOosTrades": 1036,
+      "posOosPairs": 3,
+      "avgFullReturnPct": -52.28,
+      "avgOosReturnPct": -13.13,
+      "avgOosPf": 0.85,
+      "avgOosDdPct": 23.8,
+      "avgOosSharpe": -1.172
+    },
+    {
+      "strategyId": "trend_following",
+      "totalOosTrades": 1421,
+      "posOosPairs": 2,
+      "avgFullReturnPct": -52.32,
+      "avgOosReturnPct": -18.46,
+      "avgOosPf": 0.826,
+      "avgOosDdPct": 28.29,
+      "avgOosSharpe": -1.457
+    },
+    {
+      "strategyId": "adaptive_ensemble",
+      "totalOosTrades": 1842,
+      "posOosPairs": 1,
+      "avgFullReturnPct": -34.4,
+      "avgOosReturnPct": -20.43,
+      "avgOosPf": 0.848,
+      "avgOosDdPct": 33.7,
+      "avgOosSharpe": -1.527
+    },
+    {
+      "strategyId": "breakout",
+      "totalOosTrades": 2301,
+      "posOosPairs": 1,
+      "avgFullReturnPct": -31.9,
+      "avgOosReturnPct": -23.43,
+      "avgOosPf": 0.861,
+      "avgOosDdPct": 34.35,
+      "avgOosSharpe": -1.479
+    },
+    {
+      "strategyId": "momentum",
+      "totalOosTrades": 2866,
+      "posOosPairs": 1,
+      "avgFullReturnPct": -59.23,
+      "avgOosReturnPct": -31.18,
+      "avgOosPf": 0.836,
+      "avgOosDdPct": 42.55,
+      "avgOosSharpe": -1.864
+    },
+    {
+      "strategyId": "ny_momentum",
+      "totalOosTrades": 2186,
+      "posOosPairs": 0,
+      "avgFullReturnPct": -67.97,
+      "avgOosReturnPct": -38.4,
+      "avgOosPf": 0.743,
+      "avgOosDdPct": 42.38,
+      "avgOosSharpe": -2.609
+    },
+    {
+      "strategyId": "neural_prediction",
+      "totalOosTrades": 4304,
+      "posOosPairs": 0,
+      "avgFullReturnPct": -93.99,
+      "avgOosReturnPct": -59.69,
+      "avgOosPf": 0.744,
+      "avgOosDdPct": 65.8,
+      "avgOosSharpe": -3.513
+    }
+  ],
+  "bestOos": {
+    "symbol": "XAUUSD",
+    "strategyId": "london_breakout",
+    "fullReturnPct": -3.91,
+    "oosReturnPct": 32.56,
+    "oosTrades": 56,
+    "oosWinRate": 57.14,
+    "oosProfitFactor": 2.108,
+    "oosMaxDdPct": 5,
+    "oosSharpe": 3.276
+  },
+  "medianOos": {
+    "symbol": "GBPUSD",
+    "strategyId": "breakout",
+    "oosReturnPct": -17.36,
+    "oosTrades": 320,
+    "oosMaxDdPct": 28.05,
+    "oosSharpe": -0.924
+  },
+  "tinyChecks": [
+    {
+      "symbol": "EURUSD",
+      "startBal": 500,
+      "riskPct": 1,
+      "tradesExecuted": 632,
+      "returnPct": -44.22,
+      "maxDdPct": 51.25,
+      "finalBalance": 278.92
+    },
+    {
+      "symbol": "EURUSD",
+      "startBal": 500,
+      "riskPct": 2,
+      "tradesExecuted": 638,
+      "returnPct": -74.65,
+      "maxDdPct": 81.01,
+      "finalBalance": 126.74
+    },
+    {
+      "symbol": "EURUSD",
+      "startBal": 1000,
+      "riskPct": 1,
+      "tradesExecuted": 642,
+      "returnPct": -49.83,
+      "maxDdPct": 56.73,
+      "finalBalance": 501.67
+    },
+    {
+      "symbol": "EURUSD",
+      "startBal": 1000,
+      "riskPct": 2,
+      "tradesExecuted": 642,
+      "returnPct": -77.97,
+      "maxDdPct": 83.49,
+      "finalBalance": 220.27
+    },
+    {
+      "symbol": "XAUUSD",
+      "startBal": 500,
+      "riskPct": 1,
+      "tradesExecuted": 0,
+      "returnPct": 0,
+      "maxDdPct": 0,
+      "finalBalance": 500
+    },
+    {
+      "symbol": "XAUUSD",
+      "startBal": 500,
+      "riskPct": 2,
+      "tradesExecuted": 36,
+      "returnPct": -3.4,
+      "maxDdPct": 14.26,
+      "finalBalance": 483.02
+    },
+    {
+      "symbol": "XAUUSD",
+      "startBal": 1000,
+      "riskPct": 1,
+      "tradesExecuted": 52,
+      "returnPct": 0.16,
+      "maxDdPct": 6.51,
+      "finalBalance": 1001.62
+    },
+    {
+      "symbol": "XAUUSD",
+      "startBal": 1000,
+      "riskPct": 2,
+      "tradesExecuted": 187,
+      "returnPct": 16.6,
+      "maxDdPct": 19.57,
+      "finalBalance": 1166.04
+    }
+  ],
+  "mlSummary": [
+    {
+      "symbol": "EURUSD",
+      "barsUsed": 3000,
+      "gateState": "ACTIONABLE_CANDIDATE",
+      "calStatus": "VALIDATED",
+      "ece": 0.0212,
+      "brierRaw": 0.2459,
+      "brierPlatt": 0.246,
+      "brierIso": 0.2544,
+      "models": [
+        {
+          "name": "Logistic Regression",
+          "testN": 592,
+          "acc": 0.5693,
+          "brier": 0.2455,
+          "logLoss": 0.6842,
+          "auc": 0.523
+        },
+        {
+          "name": "Random Forest (Stump Bag)",
+          "testN": 592,
+          "acc": 0.5726,
+          "brier": 0.2447,
+          "logLoss": 0.6825,
+          "auc": 0.5287
+        },
+        {
+          "name": "Gradient Boosted Stumps",
+          "testN": 592,
+          "acc": 0.5726,
+          "brier": 0.2453,
+          "logLoss": 0.6836,
+          "auc": 0.52
+        },
+        {
+          "name": "Neural MLP (Simplified Proxy)",
+          "testN": 592,
+          "acc": 0.5726,
+          "brier": 0.245,
+          "logLoss": 0.6831,
+          "auc": 0.5317
+        },
+        {
+          "name": "Validated Ensemble",
+          "testN": 592,
+          "acc": 0.5726,
+          "brier": 0.245,
+          "logLoss": 0.6832,
+          "auc": 0.529
+        }
+      ]
+    },
+    {
+      "symbol": "GBPUSD",
+      "barsUsed": 3000,
+      "gateState": "NO TRADE",
+      "calStatus": "VALIDATED",
+      "ece": 0.0308,
+      "brierRaw": 0.2513,
+      "brierPlatt": 0.2504,
+      "brierIso": 0.2721,
+      "models": [
+        {
+          "name": "Logistic Regression",
+          "testN": 592,
+          "acc": 0.4797,
+          "brier": 0.2523,
+          "logLoss": 0.6978,
+          "auc": 0.5423
+        },
+        {
+          "name": "Random Forest (Stump Bag)",
+          "testN": 592,
+          "acc": 0.4645,
+          "brier": 0.2532,
+          "logLoss": 0.6996,
+          "auc": 0.5161
+        },
+        {
+          "name": "Gradient Boosted Stumps",
+          "testN": 592,
+          "acc": 0.478,
+          "brier": 0.2534,
+          "logLoss": 0.6999,
+          "auc": 0.5064
+        },
+        {
+          "name": "Neural MLP (Simplified Proxy)",
+          "testN": 592,
+          "acc": 0.4747,
+          "brier": 0.2522,
+          "logLoss": 0.6975,
+          "auc": 0.539
+        },
+        {
+          "name": "Validated Ensemble",
+          "testN": 592,
+          "acc": 0.4797,
+          "brier": 0.2527,
+          "logLoss": 0.6986,
+          "auc": 0.5291
+        }
+      ]
+    },
+    {
+      "symbol": "USDJPY",
+      "barsUsed": 3000,
+      "gateState": "NO TRADE",
+      "calStatus": "VALIDATED",
+      "ece": 0.0091,
+      "brierRaw": 0.2476,
+      "brierPlatt": 0.246,
+      "brierIso": 0.2462,
+      "models": [
+        {
+          "name": "Logistic Regression",
+          "testN": 592,
+          "acc": 0.5574,
+          "brier": 0.2478,
+          "logLoss": 0.6887,
+          "auc": 0.5343
+        },
+        {
+          "name": "Random Forest (Stump Bag)",
+          "testN": 592,
+          "acc": 0.5236,
+          "brier": 0.248,
+          "logLoss": 0.6892,
+          "auc": 0.5237
+        },
+        {
+          "name": "Gradient Boosted Stumps",
+          "testN": 592,
+          "acc": 0.5135,
+          "brier": 0.2481,
+          "logLoss": 0.6894,
+          "auc": 0.5351
+        },
+        {
+          "name": "Neural MLP (Simplified Proxy)",
+          "testN": 592,
+          "acc": 0.549,
+          "brier": 0.2481,
+          "logLoss": 0.6892,
+          "auc": 0.5385
+        },
+        {
+          "name": "Validated Ensemble",
+          "testN": 592,
+          "acc": 0.5439,
+          "brier": 0.2479,
+          "logLoss": 0.689,
+          "auc": 0.5365
+        }
+      ]
+    },
+    {
+      "symbol": "AUDUSD",
+      "barsUsed": 3000,
+      "gateState": "ACTIONABLE_CANDIDATE",
+      "calStatus": "VALIDATED",
+      "ece": 0.002,
+      "brierRaw": 0.2475,
+      "brierPlatt": 0.2473,
+      "brierIso": 0.2516,
+      "models": [
+        {
+          "name": "Logistic Regression",
+          "testN": 592,
+          "acc": 0.5473,
+          "brier": 0.248,
+          "logLoss": 0.6891,
+          "auc": 0.4847
+        },
+        {
+          "name": "Random Forest (Stump Bag)",
+          "testN": 592,
+          "acc": 0.5574,
+          "brier": 0.2468,
+          "logLoss": 0.6868,
+          "auc": 0.5057
+        },
+        {
+          "name": "Gradient Boosted Stumps",
+          "testN": 592,
+          "acc": 0.5574,
+          "brier": 0.2469,
+          "logLoss": 0.687,
+          "auc": 0.4916
+        },
+        {
+          "name": "Neural MLP (Simplified Proxy)",
+          "testN": 592,
+          "acc": 0.5507,
+          "brier": 0.2478,
+          "logLoss": 0.6887,
+          "auc": 0.4832
+        },
+        {
+          "name": "Validated Ensemble",
+          "testN": 592,
+          "acc": 0.5574,
+          "brier": 0.2473,
+          "logLoss": 0.6877,
+          "auc": 0.487
+        }
+      ]
+    },
+    {
+      "symbol": "USDCAD",
+      "barsUsed": 3000,
+      "gateState": "NO TRADE",
+      "calStatus": "VALIDATED",
+      "ece": 0.0144,
+      "brierRaw": 0.2486,
+      "brierPlatt": 0.2485,
+      "brierIso": 0.256,
+      "models": [
+        {
+          "name": "Logistic Regression",
+          "testN": 592,
+          "acc": 0.5405,
+          "brier": 0.2492,
+          "logLoss": 0.6916,
+          "auc": 0.5434
+        },
+        {
+          "name": "Random Forest (Stump Bag)",
+          "testN": 592,
+          "acc": 0.4899,
+          "brier": 0.2496,
+          "logLoss": 0.6924,
+          "auc": 0.5077
+        },
+        {
+          "name": "Gradient Boosted Stumps",
+          "testN": 592,
+          "acc": 0.5236,
+          "brier": 0.2494,
+          "logLoss": 0.692,
+          "auc": 0.5425
+        },
+        {
+          "name": "Neural MLP (Simplified Proxy)",
+          "testN": 592,
+          "acc": 0.5422,
+          "brier": 0.2481,
+          "logLoss": 0.6893,
+          "auc": 0.5673
+        },
+        {
+          "name": "Validated Ensemble",
+          "testN": 592,
+          "acc": 0.5355,
+          "brier": 0.249,
+          "logLoss": 0.6911,
+          "auc": 0.5575
+        }
+      ]
+    },
+    {
+      "symbol": "USDCHF",
+      "barsUsed": 3000,
+      "gateState": "NO TRADE",
+      "calStatus": "VALIDATED",
+      "ece": 0.034,
+      "brierRaw": 0.2496,
+      "brierPlatt": 0.2502,
+      "brierIso": 0.2527,
+      "models": [
+        {
+          "name": "Logistic Regression",
+          "testN": 592,
+          "acc": 0.4882,
+          "brier": 0.2508,
+          "logLoss": 0.6948,
+          "auc": 0.5339
+        },
+        {
+          "name": "Random Forest (Stump Bag)",
+          "testN": 592,
+          "acc": 0.4797,
+          "brier": 0.2505,
+          "logLoss": 0.6941,
+          "auc": 0.5345
+        },
+        {
+          "name": "Gradient Boosted Stumps",
+          "testN": 592,
+          "acc": 0.4797,
+          "brier": 0.2502,
+          "logLoss": 0.6936,
+          "auc": 0.5238
+        },
+        {
+          "name": "Neural MLP (Simplified Proxy)",
+          "testN": 592,
+          "acc": 0.5101,
+          "brier": 0.2509,
+          "logLoss": 0.695,
+          "auc": 0.5351
+        },
+        {
+          "name": "Validated Ensemble",
+          "testN": 592,
+          "acc": 0.4949,
+          "brier": 0.2504,
+          "logLoss": 0.6939,
+          "auc": 0.5415
+        }
+      ]
+    },
+    {
+      "symbol": "NZDUSD",
+      "barsUsed": 3000,
+      "gateState": "NO TRADE",
+      "calStatus": "VALIDATED",
+      "ece": 0.0529,
+      "brierRaw": 0.249,
+      "brierPlatt": 0.2518,
+      "brierIso": 0.2593,
+      "models": [
+        {
+          "name": "Logistic Regression",
+          "testN": 592,
+          "acc": 0.5456,
+          "brier": 0.2483,
+          "logLoss": 0.6898,
+          "auc": 0.496
+        },
+        {
+          "name": "Random Forest (Stump Bag)",
+          "testN": 592,
+          "acc": 0.5625,
+          "brier": 0.2479,
+          "logLoss": 0.6889,
+          "auc": 0.5169
+        },
+        {
+          "name": "Gradient Boosted Stumps",
+          "testN": 592,
+          "acc": 0.5557,
+          "brier": 0.2479,
+          "logLoss": 0.689,
+          "auc": 0.5074
+        },
+        {
+          "name": "Neural MLP (Simplified Proxy)",
+          "testN": 592,
+          "acc": 0.5557,
+          "brier": 0.248,
+          "logLoss": 0.6892,
+          "auc": 0.5065
+        },
+        {
+          "name": "Validated Ensemble",
+          "testN": 592,
+          "acc": 0.5541,
+          "brier": 0.248,
+          "logLoss": 0.6891,
+          "auc": 0.5049
+        }
+      ]
+    },
+    {
+      "symbol": "XAUUSD",
+      "barsUsed": 3000,
+      "gateState": "NO TRADE",
+      "calStatus": "VALIDATED",
+      "ece": 0.0052,
+      "brierRaw": 0.2487,
+      "brierPlatt": 0.2487,
+      "brierIso": 0.2701,
+      "models": [
+        {
+          "name": "Logistic Regression",
+          "testN": 592,
+          "acc": 0.5439,
+          "brier": 0.2494,
+          "logLoss": 0.6921,
+          "auc": 0.4921
+        },
+        {
+          "name": "Random Forest (Stump Bag)",
+          "testN": 592,
+          "acc": 0.5422,
+          "brier": 0.2481,
+          "logLoss": 0.6893,
+          "auc": 0.5139
+        },
+        {
+          "name": "Gradient Boosted Stumps",
+          "testN": 592,
+          "acc": 0.5389,
+          "brier": 0.2483,
+          "logLoss": 0.6898,
+          "auc": 0.5141
+        },
+        {
+          "name": "Neural MLP (Simplified Proxy)",
+          "testN": 592,
+          "acc": 0.5135,
+          "brier": 0.2493,
+          "logLoss": 0.6917,
+          "auc": 0.509
+        },
+        {
+          "name": "Validated Ensemble",
+          "testN": 592,
+          "acc": 0.5355,
+          "brier": 0.2486,
+          "logLoss": 0.6903,
+          "auc": 0.5095
+        }
+      ]
+    }
+  ],
+  "walkForwardSummary": [
+    {
+      "label": "Top OOS",
+      "symbol": "XAUUSD",
+      "strategyId": "london_breakout",
+      "barsUsed": 4000,
+      "avgInSampleReturnPct": 14.81,
+      "avgOutOfSampleReturnPct": 3.13,
+      "overfitGapPct": 11.68,
+      "mcP05": 112330.22,
+      "mcP50": 133194,
+      "mcP95": 150954.91,
+      "mcP95MaxDdPct": 8.83,
+      "probLossPct": 0.2,
+      "leakagePassed": true,
+      "costSensitivity": [
+        {
+          "multiplier": 0.5,
+          "netProfit": 32648.04,
+          "profitFactor": 2.112,
+          "returnPct": 32.65
+        },
+        {
+          "multiplier": 1,
+          "netProfit": 32557.22,
+          "profitFactor": 2.108,
+          "returnPct": 32.56
+        },
+        {
+          "multiplier": 1.5,
+          "netProfit": 32490.44,
+          "profitFactor": 2.105,
+          "returnPct": 32.49
+        },
+        {
+          "multiplier": 2,
+          "netProfit": 28946.1,
+          "profitFactor": 1.953,
+          "returnPct": 28.95
+        },
+        {
+          "multiplier": 3,
+          "netProfit": 25279.57,
+          "profitFactor": 1.803,
+          "returnPct": 25.28
+        }
+      ],
+      "slippageStress": [
+        {
+          "slippagePips": 0,
+          "netProfit": 32609.12,
+          "returnPct": 32.61
+        },
+        {
+          "slippagePips": 0.5,
+          "netProfit": 32503.41,
+          "returnPct": 32.5
+        },
+        {
+          "slippagePips": 1,
+          "netProfit": 32265,
+          "returnPct": 32.27
+        },
+        {
+          "slippagePips": 2,
+          "netProfit": 28610.6,
+          "returnPct": 28.61
+        },
+        {
+          "slippagePips": 3.5,
+          "netProfit": 24865.01,
+          "returnPct": 24.87
+        }
+      ]
+    },
+    {
+      "label": "Top OOS",
+      "symbol": "XAUUSD",
+      "strategyId": "adaptive_ensemble",
+      "barsUsed": 4000,
+      "avgInSampleReturnPct": 12.56,
+      "avgOutOfSampleReturnPct": 3.55,
+      "overfitGapPct": 9.01,
+      "mcP05": 99576.83,
+      "mcP50": 134162.74,
+      "mcP95": 170202.53,
+      "mcP95MaxDdPct": 23.49,
+      "probLossPct": 5.5,
+      "leakagePassed": true,
+      "costSensitivity": [
+        {
+          "multiplier": 0.5,
+          "netProfit": 32664.23,
+          "profitFactor": 1.263,
+          "returnPct": 32.66
+        },
+        {
+          "multiplier": 1,
+          "netProfit": 32938.46,
+          "profitFactor": 1.262,
+          "returnPct": 32.94
+        },
+        {
+          "multiplier": 1.5,
+          "netProfit": 28237.8,
+          "profitFactor": 1.229,
+          "returnPct": 28.24
+        },
+        {
+          "multiplier": 2,
+          "netProfit": 23425.61,
+          "profitFactor": 1.19,
+          "returnPct": 23.43
+        },
+        {
+          "multiplier": 3,
+          "netProfit": 26343.86,
+          "profitFactor": 1.218,
+          "returnPct": 26.34
+        }
+      ],
+      "slippageStress": [
+        {
+          "slippagePips": 0,
+          "netProfit": 33108.6,
+          "returnPct": 33.11
+        },
+        {
+          "slippagePips": 0.5,
+          "netProfit": 30442.02,
+          "returnPct": 30.44
+        },
+        {
+          "slippagePips": 1,
+          "netProfit": 27874.24,
+          "returnPct": 27.87
+        },
+        {
+          "slippagePips": 2,
+          "netProfit": 22559.65,
+          "returnPct": 22.56
+        },
+        {
+          "slippagePips": 3.5,
+          "netProfit": 20965.92,
+          "returnPct": 20.97
+        }
+      ]
+    },
+    {
+      "label": "Top OOS",
+      "symbol": "XAUUSD",
+      "strategyId": "breakout",
+      "barsUsed": 4000,
+      "avgInSampleReturnPct": 14.7,
+      "avgOutOfSampleReturnPct": -1.2,
+      "overfitGapPct": 15.89,
+      "mcP05": 81477.6,
+      "mcP50": 119136.31,
+      "mcP95": 158302.18,
+      "mcP95MaxDdPct": 32.45,
+      "probLossPct": 22.2,
+      "leakagePassed": true,
+      "costSensitivity": [
+        {
+          "multiplier": 0.5,
+          "netProfit": 19911.82,
+          "profitFactor": 1.126,
+          "returnPct": 19.91
+        },
+        {
+          "multiplier": 1,
+          "netProfit": 20541.38,
+          "profitFactor": 1.13,
+          "returnPct": 20.54
+        },
+        {
+          "multiplier": 1.5,
+          "netProfit": 18456.03,
+          "profitFactor": 1.117,
+          "returnPct": 18.46
+        },
+        {
+          "multiplier": 2,
+          "netProfit": 18271.23,
+          "profitFactor": 1.116,
+          "returnPct": 18.27
+        },
+        {
+          "multiplier": 3,
+          "netProfit": 10226.39,
+          "profitFactor": 1.065,
+          "returnPct": 10.23
+        }
+      ],
+      "slippageStress": [
+        {
+          "slippagePips": 0,
+          "netProfit": 20710.82,
+          "returnPct": 20.71
+        },
+        {
+          "slippagePips": 0.5,
+          "netProfit": 18499.06,
+          "returnPct": 18.5
+        },
+        {
+          "slippagePips": 1,
+          "netProfit": 18175.03,
+          "returnPct": 18.18
+        },
+        {
+          "slippagePips": 2,
+          "netProfit": 17317.56,
+          "returnPct": 17.32
+        },
+        {
+          "slippagePips": 3.5,
+          "netProfit": 8722.98,
+          "returnPct": 8.72
+        }
+      ]
+    },
+    {
+      "label": "Benchmark",
+      "symbol": "EURUSD",
+      "strategyId": "trend_following",
+      "barsUsed": 4000,
+      "avgInSampleReturnPct": 0.55,
+      "avgOutOfSampleReturnPct": -4.72,
+      "overfitGapPct": 5.27,
+      "mcP05": 59520.69,
+      "mcP50": 83181.64,
+      "mcP95": 110186.89,
+      "mcP95MaxDdPct": 44.06,
+      "probLossPct": 84.7,
+      "leakagePassed": true,
+      "costSensitivity": [
+        {
+          "multiplier": 0.5,
+          "netProfit": -11617.32,
+          "profitFactor": 0.884,
+          "returnPct": -11.62
+        },
+        {
+          "multiplier": 1,
+          "netProfit": -17743.94,
+          "profitFactor": 0.829,
+          "returnPct": -17.74
+        },
+        {
+          "multiplier": 1.5,
+          "netProfit": -28128.76,
+          "profitFactor": 0.733,
+          "returnPct": -28.13
+        },
+        {
+          "multiplier": 2,
+          "netProfit": -31940.87,
+          "profitFactor": 0.697,
+          "returnPct": -31.94
+        },
+        {
+          "multiplier": 3,
+          "netProfit": -45032.81,
+          "profitFactor": 0.553,
+          "returnPct": -45.03
+        }
+      ],
+      "slippageStress": [
+        {
+          "slippagePips": 0,
+          "netProfit": -17185.45,
+          "returnPct": -17.19
+        },
+        {
+          "slippagePips": 0.5,
+          "netProfit": -28784.56,
+          "returnPct": -28.78
+        },
+        {
+          "slippagePips": 1,
+          "netProfit": -32767.5,
+          "returnPct": -32.77
+        },
+        {
+          "slippagePips": 2,
+          "netProfit": -49044.3,
+          "returnPct": -49.04
+        },
+        {
+          "slippagePips": 3.5,
+          "netProfit": -62887.49,
+          "returnPct": -62.89
+        }
+      ]
+    },
+    {
+      "label": "Benchmark",
+      "symbol": "XAUUSD",
+      "strategyId": "trend_following",
+      "barsUsed": 4000,
+      "avgInSampleReturnPct": 15.85,
+      "avgOutOfSampleReturnPct": 3.36,
+      "overfitGapPct": 12.49,
+      "mcP05": 77763.22,
+      "mcP50": 104404.85,
+      "mcP95": 130624.91,
+      "mcP95MaxDdPct": 29.94,
+      "probLossPct": 37.5,
+      "leakagePassed": true,
+      "costSensitivity": [
+        {
+          "multiplier": 0.5,
+          "netProfit": 4924.7,
+          "profitFactor": 1.051,
+          "returnPct": 4.92
+        },
+        {
+          "multiplier": 1,
+          "netProfit": 4939.48,
+          "profitFactor": 1.051,
+          "returnPct": 4.94
+        },
+        {
+          "multiplier": 1.5,
+          "netProfit": 4261.76,
+          "profitFactor": 1.044,
+          "returnPct": 4.26
+        },
+        {
+          "multiplier": 2,
+          "netProfit": 4704.96,
+          "profitFactor": 1.048,
+          "returnPct": 4.7
+        },
+        {
+          "multiplier": 3,
+          "netProfit": 6004.02,
+          "profitFactor": 1.061,
+          "returnPct": 6
+        }
+      ],
+      "slippageStress": [
+        {
+          "slippagePips": 0,
+          "netProfit": 4868.56,
+          "returnPct": 4.87
+        },
+        {
+          "slippagePips": 0.5,
+          "netProfit": 4796.3,
+          "returnPct": 4.8
+        },
+        {
+          "slippagePips": 1,
+          "netProfit": 4465.52,
+          "returnPct": 4.47
+        },
+        {
+          "slippagePips": 2,
+          "netProfit": 4098.37,
+          "returnPct": 4.1
+        },
+        {
+          "slippagePips": 3.5,
+          "netProfit": 4833.63,
+          "returnPct": 4.83
+        }
+      ]
+    }
+  ],
+  "compoundingHighlights": {
+    "bestWdSustainPct": 0,
+    "scenarios": [
+      {
+        "label": "Best OOS",
+        "symbol": "XAUUSD",
+        "strategyId": "london_breakout",
+        "mode": "Accumulation ($0 dep, $0 wd)",
+        "startCap": 500,
+        "riskPct": 0.5,
+        "meanR": 0.513,
+        "winRatePct": 57.14,
+        "probRuinPct": 0,
+        "probFinishBelowStartPct": 0,
+        "probReach5kPct": 0,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 100,
+        "p05EndBalance": 662.87,
+        "p50EndBalance": 765.94,
+        "p95EndBalance": 884.17,
+        "p95MaxDrawdownPct": 5
+      },
+      {
+        "label": "Best OOS",
+        "symbol": "XAUUSD",
+        "strategyId": "london_breakout",
+        "mode": "Accumulation ($0 dep, $0 wd)",
+        "startCap": 500,
+        "riskPct": 1,
+        "meanR": 0.513,
+        "winRatePct": 57.14,
+        "probRuinPct": 0,
+        "probFinishBelowStartPct": 0,
+        "probReach5kPct": 0,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 100,
+        "p05EndBalance": 872.06,
+        "p50EndBalance": 1163.79,
+        "p95EndBalance": 1550.12,
+        "p95MaxDrawdownPct": 9.81
+      },
+      {
+        "label": "Best OOS",
+        "symbol": "XAUUSD",
+        "strategyId": "london_breakout",
+        "mode": "Accumulation ($0 dep, $0 wd)",
+        "startCap": 500,
+        "riskPct": 2,
+        "meanR": 0.513,
+        "winRatePct": 57.14,
+        "probRuinPct": 0,
+        "probFinishBelowStartPct": 0,
+        "probReach5kPct": 2.8,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 100,
+        "p05EndBalance": 1475.28,
+        "p50EndBalance": 2622.7,
+        "p95EndBalance": 4644.89,
+        "p95MaxDrawdownPct": 18.78
+      },
+      {
+        "label": "Best OOS",
+        "symbol": "XAUUSD",
+        "strategyId": "london_breakout",
+        "mode": "Accumulation ($0 dep, $0 wd)",
+        "startCap": 500,
+        "riskPct": 5,
+        "meanR": 0.513,
+        "winRatePct": 57.14,
+        "probRuinPct": 0,
+        "probFinishBelowStartPct": 0,
+        "probReach5kPct": 97,
+        "probReach10kPct": 86.9,
+        "probSustainWithdrawalPct": 100,
+        "p05EndBalance": 5975.9,
+        "p50EndBalance": 24881.44,
+        "p95EndBalance": 102627.77,
+        "p95MaxDrawdownPct": 41.42
+      },
+      {
+        "label": "Best OOS",
+        "symbol": "XAUUSD",
+        "strategyId": "london_breakout",
+        "mode": "Accumulation (+$200/mo dep)",
+        "startCap": 500,
+        "riskPct": 1,
+        "meanR": 0.513,
+        "winRatePct": 57.14,
+        "probRuinPct": 0,
+        "probFinishBelowStartPct": 0,
+        "probReach5kPct": 100,
+        "probReach10kPct": 15.6,
+        "probSustainWithdrawalPct": 100,
+        "p05EndBalance": 7264.13,
+        "p50EndBalance": 8855.59,
+        "p95EndBalance": 10735.5,
+        "p95MaxDrawdownPct": 6.73
+      },
+      {
+        "label": "Best OOS",
+        "symbol": "XAUUSD",
+        "strategyId": "london_breakout",
+        "mode": "Withdrawal ($5,000/mo)",
+        "startCap": 500,
+        "riskPct": 2,
+        "meanR": 0.513,
+        "winRatePct": 57.14,
+        "probRuinPct": 100,
+        "probFinishBelowStartPct": 100,
+        "probReach5kPct": 0,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 0,
+        "p05EndBalance": 0,
+        "p50EndBalance": 0,
+        "p95EndBalance": 0,
+        "p95MaxDrawdownPct": 7.72
+      },
+      {
+        "label": "Best OOS",
+        "symbol": "XAUUSD",
+        "strategyId": "london_breakout",
+        "mode": "Withdrawal ($10,000/mo)",
+        "startCap": 500,
+        "riskPct": 2,
+        "meanR": 0.513,
+        "winRatePct": 57.14,
+        "probRuinPct": 100,
+        "probFinishBelowStartPct": 100,
+        "probReach5kPct": 0,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 0,
+        "p05EndBalance": 0,
+        "p50EndBalance": 0,
+        "p95EndBalance": 0,
+        "p95MaxDrawdownPct": 7.72
+      },
+      {
+        "label": "Best OOS",
+        "symbol": "XAUUSD",
+        "strategyId": "london_breakout",
+        "mode": "Accumulation ($0 dep, $0 wd)",
+        "startCap": 1000,
+        "riskPct": 0.5,
+        "meanR": 0.513,
+        "winRatePct": 57.14,
+        "probRuinPct": 0,
+        "probFinishBelowStartPct": 0,
+        "probReach5kPct": 0,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 100,
+        "p05EndBalance": 1325.75,
+        "p50EndBalance": 1531.88,
+        "p95EndBalance": 1768.35,
+        "p95MaxDrawdownPct": 5
+      },
+      {
+        "label": "Best OOS",
+        "symbol": "XAUUSD",
+        "strategyId": "london_breakout",
+        "mode": "Accumulation ($0 dep, $0 wd)",
+        "startCap": 1000,
+        "riskPct": 1,
+        "meanR": 0.513,
+        "winRatePct": 57.14,
+        "probRuinPct": 0,
+        "probFinishBelowStartPct": 0,
+        "probReach5kPct": 0,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 100,
+        "p05EndBalance": 1744.13,
+        "p50EndBalance": 2327.59,
+        "p95EndBalance": 3100.24,
+        "p95MaxDrawdownPct": 9.81
+      },
+      {
+        "label": "Best OOS",
+        "symbol": "XAUUSD",
+        "strategyId": "london_breakout",
+        "mode": "Accumulation ($0 dep, $0 wd)",
+        "startCap": 1000,
+        "riskPct": 2,
+        "meanR": 0.513,
+        "winRatePct": 57.14,
+        "probRuinPct": 0,
+        "probFinishBelowStartPct": 0,
+        "probReach5kPct": 52.5,
+        "probReach10kPct": 2.8,
+        "probSustainWithdrawalPct": 100,
+        "p05EndBalance": 2950.56,
+        "p50EndBalance": 5245.41,
+        "p95EndBalance": 9289.79,
+        "p95MaxDrawdownPct": 18.78
+      },
+      {
+        "label": "Best OOS",
+        "symbol": "XAUUSD",
+        "strategyId": "london_breakout",
+        "mode": "Accumulation ($0 dep, $0 wd)",
+        "startCap": 1000,
+        "riskPct": 5,
+        "meanR": 0.513,
+        "winRatePct": 57.14,
+        "probRuinPct": 0,
+        "probFinishBelowStartPct": 0,
+        "probReach5kPct": 99.7,
+        "probReach10kPct": 97,
+        "probSustainWithdrawalPct": 100,
+        "p05EndBalance": 11951.81,
+        "p50EndBalance": 49762.88,
+        "p95EndBalance": 205255.54,
+        "p95MaxDrawdownPct": 41.42
+      },
+      {
+        "label": "Best OOS",
+        "symbol": "XAUUSD",
+        "strategyId": "london_breakout",
+        "mode": "Accumulation (+$200/mo dep)",
+        "startCap": 1000,
+        "riskPct": 1,
+        "meanR": 0.513,
+        "winRatePct": 57.14,
+        "probRuinPct": 0,
+        "probFinishBelowStartPct": 0,
+        "probReach5kPct": 100,
+        "probReach10kPct": 50.5,
+        "probSustainWithdrawalPct": 100,
+        "p05EndBalance": 8158.84,
+        "p50EndBalance": 10014.12,
+        "p95EndBalance": 12300.49,
+        "p95MaxDrawdownPct": 6.73
+      },
+      {
+        "label": "Best OOS",
+        "symbol": "XAUUSD",
+        "strategyId": "london_breakout",
+        "mode": "Withdrawal ($5,000/mo)",
+        "startCap": 1000,
+        "riskPct": 2,
+        "meanR": 0.513,
+        "winRatePct": 57.14,
+        "probRuinPct": 100,
+        "probFinishBelowStartPct": 100,
+        "probReach5kPct": 0,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 0,
+        "p05EndBalance": 0,
+        "p50EndBalance": 0,
+        "p95EndBalance": 0,
+        "p95MaxDrawdownPct": 7.72
+      },
+      {
+        "label": "Best OOS",
+        "symbol": "XAUUSD",
+        "strategyId": "london_breakout",
+        "mode": "Withdrawal ($10,000/mo)",
+        "startCap": 1000,
+        "riskPct": 2,
+        "meanR": 0.513,
+        "winRatePct": 57.14,
+        "probRuinPct": 100,
+        "probFinishBelowStartPct": 100,
+        "probReach5kPct": 0,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 0,
+        "p05EndBalance": 0,
+        "p50EndBalance": 0,
+        "p95EndBalance": 0,
+        "p95MaxDrawdownPct": 7.72
+      },
+      {
+        "label": "Median OOS",
+        "symbol": "GBPUSD",
+        "strategyId": "breakout",
+        "mode": "Accumulation ($0 dep, $0 wd)",
+        "startCap": 500,
+        "riskPct": 0.5,
+        "meanR": -0.051,
+        "winRatePct": 38.13,
+        "probRuinPct": 0.6,
+        "probFinishBelowStartPct": 89.1,
+        "probReach5kPct": 0,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 99.4,
+        "p05EndBalance": 308.55,
+        "p50EndBalance": 402.9,
+        "p95EndBalance": 538.78,
+        "p95MaxDrawdownPct": 42.4
+      },
+      {
+        "label": "Median OOS",
+        "symbol": "GBPUSD",
+        "strategyId": "breakout",
+        "mode": "Accumulation ($0 dep, $0 wd)",
+        "startCap": 500,
+        "riskPct": 1,
+        "meanR": -0.051,
+        "winRatePct": 38.13,
+        "probRuinPct": 34.9,
+        "probFinishBelowStartPct": 90.4,
+        "probReach5kPct": 0,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 65.1,
+        "p05EndBalance": 247.81,
+        "p50EndBalance": 311.49,
+        "p95EndBalance": 563.53,
+        "p95MaxDrawdownPct": 56.28
+      },
+      {
+        "label": "Median OOS",
+        "symbol": "GBPUSD",
+        "strategyId": "breakout",
+        "mode": "Accumulation ($0 dep, $0 wd)",
+        "startCap": 500,
+        "riskPct": 2,
+        "meanR": -0.051,
+        "winRatePct": 38.13,
+        "probRuinPct": 81.8,
+        "probFinishBelowStartPct": 93.9,
+        "probReach5kPct": 0,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 18.2,
+        "p05EndBalance": 244.92,
+        "p50EndBalance": 248.24,
+        "p95EndBalance": 546.75,
+        "p95MaxDrawdownPct": 68.7
+      },
+      {
+        "label": "Median OOS",
+        "symbol": "GBPUSD",
+        "strategyId": "breakout",
+        "mode": "Accumulation ($0 dep, $0 wd)",
+        "startCap": 500,
+        "riskPct": 5,
+        "meanR": -0.051,
+        "winRatePct": 38.13,
+        "probRuinPct": 99.2,
+        "probFinishBelowStartPct": 99.4,
+        "probReach5kPct": 0.1,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 0.8,
+        "p05EndBalance": 237.16,
+        "p50EndBalance": 244.35,
+        "p95EndBalance": 249.51,
+        "p95MaxDrawdownPct": 83.87
+      },
+      {
+        "label": "Median OOS",
+        "symbol": "GBPUSD",
+        "strategyId": "breakout",
+        "mode": "Accumulation (+$200/mo dep)",
+        "startCap": 500,
+        "riskPct": 1,
+        "meanR": -0.051,
+        "winRatePct": 38.13,
+        "probRuinPct": 0,
+        "probFinishBelowStartPct": 0,
+        "probReach5kPct": 18.7,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 100,
+        "p05EndBalance": 3025.02,
+        "p50EndBalance": 4139.55,
+        "p95EndBalance": 5890.51,
+        "p95MaxDrawdownPct": 26.2
+      },
+      {
+        "label": "Median OOS",
+        "symbol": "GBPUSD",
+        "strategyId": "breakout",
+        "mode": "Withdrawal ($5,000/mo)",
+        "startCap": 500,
+        "riskPct": 2,
+        "meanR": -0.051,
+        "winRatePct": 38.13,
+        "probRuinPct": 100,
+        "probFinishBelowStartPct": 100,
+        "probReach5kPct": 0,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 0,
+        "p05EndBalance": 0,
+        "p50EndBalance": 0,
+        "p95EndBalance": 0,
+        "p95MaxDrawdownPct": 28.94
+      },
+      {
+        "label": "Median OOS",
+        "symbol": "GBPUSD",
+        "strategyId": "breakout",
+        "mode": "Withdrawal ($10,000/mo)",
+        "startCap": 500,
+        "riskPct": 2,
+        "meanR": -0.051,
+        "winRatePct": 38.13,
+        "probRuinPct": 100,
+        "probFinishBelowStartPct": 100,
+        "probReach5kPct": 0,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 0,
+        "p05EndBalance": 0,
+        "p50EndBalance": 0,
+        "p95EndBalance": 0,
+        "p95MaxDrawdownPct": 28.94
+      },
+      {
+        "label": "Median OOS",
+        "symbol": "GBPUSD",
+        "strategyId": "breakout",
+        "mode": "Accumulation ($0 dep, $0 wd)",
+        "startCap": 1000,
+        "riskPct": 0.5,
+        "meanR": -0.051,
+        "winRatePct": 38.13,
+        "probRuinPct": 0.6,
+        "probFinishBelowStartPct": 89.1,
+        "probReach5kPct": 0,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 99.4,
+        "p05EndBalance": 617.1,
+        "p50EndBalance": 805.79,
+        "p95EndBalance": 1077.56,
+        "p95MaxDrawdownPct": 42.4
+      },
+      {
+        "label": "Median OOS",
+        "symbol": "GBPUSD",
+        "strategyId": "breakout",
+        "mode": "Accumulation ($0 dep, $0 wd)",
+        "startCap": 1000,
+        "riskPct": 1,
+        "meanR": -0.051,
+        "winRatePct": 38.13,
+        "probRuinPct": 34.9,
+        "probFinishBelowStartPct": 90.4,
+        "probReach5kPct": 0,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 65.1,
+        "p05EndBalance": 495.63,
+        "p50EndBalance": 622.98,
+        "p95EndBalance": 1127.07,
+        "p95MaxDrawdownPct": 56.28
+      },
+      {
+        "label": "Median OOS",
+        "symbol": "GBPUSD",
+        "strategyId": "breakout",
+        "mode": "Accumulation ($0 dep, $0 wd)",
+        "startCap": 1000,
+        "riskPct": 2,
+        "meanR": -0.051,
+        "winRatePct": 38.13,
+        "probRuinPct": 81.8,
+        "probFinishBelowStartPct": 93.9,
+        "probReach5kPct": 0,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 18.2,
+        "p05EndBalance": 489.84,
+        "p50EndBalance": 496.49,
+        "p95EndBalance": 1093.5,
+        "p95MaxDrawdownPct": 68.7
+      },
+      {
+        "label": "Median OOS",
+        "symbol": "GBPUSD",
+        "strategyId": "breakout",
+        "mode": "Accumulation ($0 dep, $0 wd)",
+        "startCap": 1000,
+        "riskPct": 5,
+        "meanR": -0.051,
+        "winRatePct": 38.13,
+        "probRuinPct": 99.2,
+        "probFinishBelowStartPct": 99.4,
+        "probReach5kPct": 0.1,
+        "probReach10kPct": 0.1,
+        "probSustainWithdrawalPct": 0.8,
+        "p05EndBalance": 474.33,
+        "p50EndBalance": 488.7,
+        "p95EndBalance": 499.02,
+        "p95MaxDrawdownPct": 83.87
+      },
+      {
+        "label": "Median OOS",
+        "symbol": "GBPUSD",
+        "strategyId": "breakout",
+        "mode": "Accumulation (+$200/mo dep)",
+        "startCap": 1000,
+        "riskPct": 1,
+        "meanR": -0.051,
+        "winRatePct": 38.13,
+        "probRuinPct": 0,
+        "probFinishBelowStartPct": 0,
+        "probReach5kPct": 29.3,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 100,
+        "p05EndBalance": 3212.73,
+        "p50EndBalance": 4447.49,
+        "p95EndBalance": 6404.37,
+        "p95MaxDrawdownPct": 27.66
+      },
+      {
+        "label": "Median OOS",
+        "symbol": "GBPUSD",
+        "strategyId": "breakout",
+        "mode": "Withdrawal ($5,000/mo)",
+        "startCap": 1000,
+        "riskPct": 2,
+        "meanR": -0.051,
+        "winRatePct": 38.13,
+        "probRuinPct": 100,
+        "probFinishBelowStartPct": 100,
+        "probReach5kPct": 0,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 0,
+        "p05EndBalance": 0,
+        "p50EndBalance": 0,
+        "p95EndBalance": 0,
+        "p95MaxDrawdownPct": 28.94
+      },
+      {
+        "label": "Median OOS",
+        "symbol": "GBPUSD",
+        "strategyId": "breakout",
+        "mode": "Withdrawal ($10,000/mo)",
+        "startCap": 1000,
+        "riskPct": 2,
+        "meanR": -0.051,
+        "winRatePct": 38.13,
+        "probRuinPct": 100,
+        "probFinishBelowStartPct": 100,
+        "probReach5kPct": 0,
+        "probReach10kPct": 0,
+        "probSustainWithdrawalPct": 0,
+        "p05EndBalance": 0,
+        "p50EndBalance": 0,
+        "p95EndBalance": 0,
+        "p95MaxDrawdownPct": 28.94
+      }
+    ]
+  },
+  "requiredCapitalTable": [
+    {
+      "targetMonthlyIncomeUsd": 5000,
+      "assumedMonthlyReturnPct": 1,
+      "requiredCapitalUsd": 500000,
+      "requiredReturnOn500PctPerMonth": 1000,
+      "requiredReturnOn1000PctPerMonth": 500,
+      "annualizedCompoundedPct": 12.7,
+      "feasibilityNote": "Institutional benchmark range (1–2%/mo net)."
+    },
+    {
+      "targetMonthlyIncomeUsd": 5000,
+      "assumedMonthlyReturnPct": 2,
+      "requiredCapitalUsd": 250000,
+      "requiredReturnOn500PctPerMonth": 1000,
+      "requiredReturnOn1000PctPerMonth": 500,
+      "annualizedCompoundedPct": 26.8,
+      "feasibilityNote": "Institutional benchmark range (1–2%/mo net)."
+    },
+    {
+      "targetMonthlyIncomeUsd": 5000,
+      "assumedMonthlyReturnPct": 3,
+      "requiredCapitalUsd": 166666.67,
+      "requiredReturnOn500PctPerMonth": 1000,
+      "requiredReturnOn1000PctPerMonth": 500,
+      "annualizedCompoundedPct": 42.6,
+      "feasibilityNote": "Strong professional target; requires verified positive expectancy."
+    },
+    {
+      "targetMonthlyIncomeUsd": 5000,
+      "assumedMonthlyReturnPct": 5,
+      "requiredCapitalUsd": 100000,
+      "requiredReturnOn500PctPerMonth": 1000,
+      "requiredReturnOn1000PctPerMonth": 500,
+      "annualizedCompoundedPct": 79.6,
+      "feasibilityNote": "Strong professional target; requires verified positive expectancy."
+    },
+    {
+      "targetMonthlyIncomeUsd": 5000,
+      "assumedMonthlyReturnPct": 10,
+      "requiredCapitalUsd": 50000,
+      "requiredReturnOn500PctPerMonth": 1000,
+      "requiredReturnOn1000PctPerMonth": 500,
+      "annualizedCompoundedPct": 213.8,
+      "feasibilityNote": "Exceptional top-decile target; unverified at multi-year scale."
+    },
+    {
+      "targetMonthlyIncomeUsd": 5000,
+      "assumedMonthlyReturnPct": 20,
+      "requiredCapitalUsd": 25000,
+      "requiredReturnOn500PctPerMonth": 1000,
+      "requiredReturnOn1000PctPerMonth": 500,
+      "annualizedCompoundedPct": 791.6,
+      "feasibilityNote": "High-risk aggressive return; extreme drawdown probability."
+    },
+    {
+      "targetMonthlyIncomeUsd": 5000,
+      "assumedMonthlyReturnPct": 50,
+      "requiredCapitalUsd": 10000,
+      "requiredReturnOn500PctPerMonth": 1000,
+      "requiredReturnOn1000PctPerMonth": 500,
+      "annualizedCompoundedPct": 12874.6,
+      "feasibilityNote": "Extreme outlier territory; historically unsustainable without severe ruin risk."
+    },
+    {
+      "targetMonthlyIncomeUsd": 10000,
+      "assumedMonthlyReturnPct": 1,
+      "requiredCapitalUsd": 1000000,
+      "requiredReturnOn500PctPerMonth": 2000,
+      "requiredReturnOn1000PctPerMonth": 1000,
+      "annualizedCompoundedPct": 12.7,
+      "feasibilityNote": "Institutional benchmark range (1–2%/mo net)."
+    },
+    {
+      "targetMonthlyIncomeUsd": 10000,
+      "assumedMonthlyReturnPct": 2,
+      "requiredCapitalUsd": 500000,
+      "requiredReturnOn500PctPerMonth": 2000,
+      "requiredReturnOn1000PctPerMonth": 1000,
+      "annualizedCompoundedPct": 26.8,
+      "feasibilityNote": "Institutional benchmark range (1–2%/mo net)."
+    },
+    {
+      "targetMonthlyIncomeUsd": 10000,
+      "assumedMonthlyReturnPct": 3,
+      "requiredCapitalUsd": 333333.33,
+      "requiredReturnOn500PctPerMonth": 2000,
+      "requiredReturnOn1000PctPerMonth": 1000,
+      "annualizedCompoundedPct": 42.6,
+      "feasibilityNote": "Strong professional target; requires verified positive expectancy."
+    },
+    {
+      "targetMonthlyIncomeUsd": 10000,
+      "assumedMonthlyReturnPct": 5,
+      "requiredCapitalUsd": 200000,
+      "requiredReturnOn500PctPerMonth": 2000,
+      "requiredReturnOn1000PctPerMonth": 1000,
+      "annualizedCompoundedPct": 79.6,
+      "feasibilityNote": "Strong professional target; requires verified positive expectancy."
+    },
+    {
+      "targetMonthlyIncomeUsd": 10000,
+      "assumedMonthlyReturnPct": 10,
+      "requiredCapitalUsd": 100000,
+      "requiredReturnOn500PctPerMonth": 2000,
+      "requiredReturnOn1000PctPerMonth": 1000,
+      "annualizedCompoundedPct": 213.8,
+      "feasibilityNote": "Exceptional top-decile target; unverified at multi-year scale."
+    },
+    {
+      "targetMonthlyIncomeUsd": 10000,
+      "assumedMonthlyReturnPct": 20,
+      "requiredCapitalUsd": 50000,
+      "requiredReturnOn500PctPerMonth": 2000,
+      "requiredReturnOn1000PctPerMonth": 1000,
+      "annualizedCompoundedPct": 791.6,
+      "feasibilityNote": "High-risk aggressive return; extreme drawdown probability."
+    },
+    {
+      "targetMonthlyIncomeUsd": 10000,
+      "assumedMonthlyReturnPct": 50,
+      "requiredCapitalUsd": 20000,
+      "requiredReturnOn500PctPerMonth": 2000,
+      "requiredReturnOn1000PctPerMonth": 1000,
+      "annualizedCompoundedPct": 12874.6,
+      "feasibilityNote": "Extreme outlier territory; historically unsustainable without severe ruin risk."
+    }
+  ],
+  "totalBacktestsRun": 192,
+  "positiveWfCount": 3,
+  "totalWfCount": 5
+}
