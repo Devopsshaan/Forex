@@ -644,10 +644,117 @@ test('Tick-to-bar aggregation preserves true variable mean spread and tick probe
   assert.ok(trade.netPnlUsd > 0);
 });
 
-test('Independent execution engine deterministic audit checks pass 8/8 known-value identities', () => {
+test('Independent execution engine deterministic audit checks pass 12/12 known-value identities', () => {
   const res = runExecutionAuditChecks();
   assert.equal(res.failed, 0, res.checks.filter((c) => !c.passed).map((c) => `${c.id}: ${c.actual} != ${c.expected}`).join('; '));
-  assert.equal(res.passed, 8);
+  assert.equal(res.passed, 12);
+});
+
+// ── FOREX EMPIRE 3.2 Foundation Fix Tests ────────────────────────────────
+import { getGlobalTradingSessions } from '../server/marketData.ts';
+import { buildCompletedHigherTimeframeSeries } from '../server/htfConfirm.ts';
+
+test('getGlobalTradingSessions uses authentic IANA DST shifts and closes on weekends', () => {
+  // Winter Wednesday 2026-01-14 08:30 UTC -> London GMT (08:30 local -> OPEN), NY EST (03:30 local -> CLOSED)
+  const winter = getGlobalTradingSessions(new Date('2026-01-14T08:30:00Z'));
+  const wLdn = winter.find((s) => s.name === 'London')!;
+  const wNy = winter.find((s) => s.name === 'New York')!;
+  assert.equal(wLdn.openUtcHour, 8);
+  assert.equal(wLdn.closeUtcHour, 17);
+  assert.equal(wLdn.isOpen, true);
+  assert.equal(wNy.openUtcHour, 13);
+  assert.equal(wNy.closeUtcHour, 22);
+  assert.equal(wNy.isOpen, false);
+
+  // Summer Wednesday 2026-07-15 07:30 UTC -> London BST (08:30 local -> OPEN), NY EDT (open 12:00 UTC)
+  const summer = getGlobalTradingSessions(new Date('2026-07-15T07:30:00Z'));
+  const sLdn = summer.find((s) => s.name === 'London')!;
+  const sNy = summer.find((s) => s.name === 'New York')!;
+  assert.equal(sLdn.openUtcHour, 7);
+  assert.equal(sLdn.closeUtcHour, 16);
+  assert.equal(sLdn.isOpen, true);
+  assert.equal(sNy.openUtcHour, 12);
+  assert.equal(sNy.closeUtcHour, 21);
+  assert.equal(sNy.isOpen, false);
+
+  // Weekend Saturday 2026-07-18 14:00 UTC -> ALL financial centres CLOSED
+  const weekend = getGlobalTradingSessions(new Date('2026-07-18T14:00:00Z'));
+  assert.ok(weekend.every((s) => !s.isOpen), 'Expected all sessions closed on Saturday');
+  assert.ok(weekend.every((s) => s.minutesToChange > 60), 'Expected weekend countdown > 60 min');
+});
+
+test('Completed HTF (H1/H4) series never exposes future or incomplete-bucket bars', () => {
+  // Build 480 deterministic M5 bars (40 hours -> 40 completed H1 bars, 10 completed H4 bars)
+  const baseTs = Date.UTC(2026, 0, 5, 0, 0, 0) / 1000;
+  const orig = Array.from({ length: 480 }, (_, idx) => {
+    const px = 1.1 + idx * 0.0001;
+    return {
+      timestamp: baseTs + idx * 300,
+      open: px,
+      high: px + 0.0002,
+      low: px - 0.0002,
+      close: px + 0.00005,
+      tickVolume: 100,
+      spreadPips: 1,
+    };
+  });
+
+  // Shock bar[300] (which sits at 01:00 -> start of a NEW H1 bucket) AND all later bars by +50%
+  const shocked = orig.map((b, idx) =>
+    idx >= 300 ? { ...b, open: b.open * 1.5, high: b.high * 1.5, low: b.low * 1.5, close: b.close * 1.5 } : b
+  );
+  // Also shock an earlier bar inside the STILL-INCOMPLETE bucket of bar[305]? No — shock bar[300..305]
+  // At bar[305], last completed H1 MUST be strictly <= bar[305].timestamp and unaffected by bar[300..479]!
+  const htfOrig = buildCompletedHigherTimeframeSeries(orig, 'M5');
+  const htfShock = buildCompletedHigherTimeframeSeries(shocked, 'M5');
+
+  // Check every bar up to 305: since bar[300] starts bucket 300 (ends at 312), bars 0..311 MUST match bit-for-bit!
+  for (let i = 0; i < 312; i++) {
+    assert.ok(htfOrig[i].lastPrimaryCloseTs <= orig[i].timestamp, `H1 leakage at bar ${i}`);
+    assert.ok(htfOrig[i].lastSecondaryCloseTs <= orig[i].timestamp, `H4 leakage at bar ${i}`);
+    assert.deepEqual(htfOrig[i], htfShock[i], `Incomplete H1/H4 bucket shock leaked into bar ${i}`);
+  }
+  // Confirm primary H1 actually accumulated completed bars and fired a causal bullish bias once warmed up
+  assert.ok(htfOrig[400].primaryCompletedCount >= 30);
+  assert.equal(htfOrig[400].primaryBias, 1);
+});
+
+test('G_mtf_confirm and backtester mtf_confirm remain strictly invariant under future price shock', () => {
+  const cut = 260;
+  const orig = fixture.bars.slice(0, 360);
+  const shocked = orig.map((b, idx) =>
+    idx >= cut ? { ...b, open: b.open * 1.5, high: b.high * 1.5, low: b.low * 1.5, close: b.close * 1.5 } : b
+  );
+  const cfg = buildExecutionConfig(eurusd, 'normal');
+  const s1 = runScalpingBacktest(orig, eurusd, 'H1', 'G_mtf_confirm', cfg);
+  const s2 = runScalpingBacktest(shocked, eurusd, 'H1', 'G_mtf_confirm', cfg);
+  const priorTrades1 = s1.trades.filter((t) => t.exitTime < orig[cut].timestamp);
+  const priorTrades2 = s2.trades.filter((t) => t.exitTime < orig[cut].timestamp);
+  assert.deepEqual(priorTrades1, priorTrades2);
+
+  const b1 = runBacktest(orig, eurusd, {
+    datasetId: 't', symbol: 'EURUSD', timeframe: 'H1', strategyId: 'mtf_confirm',
+    initialBalance: 100000, riskPerTradePct: 1, maxLeverage: 30, spreadPips: 1, commissionPerLot: 7,
+    slippagePips: 0.2, swapLongPerLot: -5, swapShortPerLot: 1, stopLossAtrMult: 1.5, takeProfitAtrMult: 2.5,
+  }, 'v', 'SIMULATED', true);
+  const b2 = runBacktest(shocked, eurusd, {
+    datasetId: 't', symbol: 'EURUSD', timeframe: 'H1', strategyId: 'mtf_confirm',
+    initialBalance: 100000, riskPerTradePct: 1, maxLeverage: 30, spreadPips: 1, commissionPerLot: 7,
+    slippagePips: 0.2, swapLongPerLot: -5, swapShortPerLot: 1, stopLossAtrMult: 1.5, takeProfitAtrMult: 2.5,
+  }, 'v', 'SIMULATED', true);
+  assert.deepEqual(
+    b1.trades.filter((t) => t.exitTime < orig[cut].timestamp),
+    b2.trades.filter((t) => t.exitTime < orig[cut].timestamp)
+  );
+});
+
+test('Scalping engine deducts swap and maintains exact trade-sum equity reconciliation', () => {
+  const cfg = buildExecutionConfig(eurusd, 'pessimistic', { swapLongPerLot: -25, swapShortPerLot: -25 });
+  const res = runScalpingBacktest(fixture.bars, eurusd, 'H1', 'C_trend_pullback', cfg);
+  const sumTrades = res.trades.reduce((acc, t) => acc + t.netPnl, 0);
+  const reportedNet = res.finalBalance - cfg.initialBalance;
+  assert.ok(Math.abs(sumTrades - reportedNet) < 0.5, `Equity mismatch: sum=${sumTrades.toFixed(2)} vs net=${reportedNet.toFixed(2)}`);
+  assert.ok(res.maxEquityDrawdownPct >= 0);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);

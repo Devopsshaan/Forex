@@ -12,6 +12,7 @@
 
 import type { InstrumentContractSpec, NormalizedTick } from './tickData.ts';
 import { BROKER_CONTRACT_SPECS } from './tickData.ts';
+import { countRolloverUnits } from './backtester.ts';
 
 export type OrderDirection = 'LONG' | 'SHORT';
 
@@ -352,6 +353,63 @@ export function runExecutionAuditChecks(): { passed: number; failed: number; che
     passed: near(pnl.netPnlUsd, reconstructed, 0.05),
     expected: `$${reconstructed.toFixed(2)}`,
     actual: `$${pnl.netPnlUsd.toFixed(2)}`,
+  });
+
+  // 9. SHORT bid/ask fill side check (SELL @ bid - slip/lat, exit @ ask + slip/lat)
+  const shortEntry = simulateFillPrice('SHORT', 'ENTRY', 1.101, 1.1011, 0.2, 0.1, 0.0001);
+  const shortExit = simulateFillPrice('SHORT', 'EXIT', 1.1, 1.1001, 0.2, 0.1, 0.0001);
+  checks.push({
+    id: 'short_bid_ask_fills',
+    name: 'SHORT enters at bid-slip/lat and exits at ask+slip/lat',
+    passed: near(shortEntry, 1.10097, 1e-6) && near(shortExit, 1.10013, 1e-6),
+    expected: '1.10097 / 1.10013',
+    actual: `${shortEntry.toFixed(5)} / ${shortExit.toFixed(5)}`,
+  });
+
+  // 10. NY 17:00 rollover swap count (Wed 3x, Tue 1x, Fri->Sun 0x)
+  // 2026-07-08 is Wednesday (EDT = UTC-4 -> 17:00 NY = 21:00 UTC)
+  const wedRoll = countRolloverUnits(Date.UTC(2026, 6, 8, 20, 0) / 1000, Date.UTC(2026, 6, 8, 22, 0) / 1000);
+  const tueRoll = countRolloverUnits(Date.UTC(2026, 6, 7, 20, 0) / 1000, Date.UTC(2026, 6, 7, 22, 0) / 1000);
+  const wkndRoll = countRolloverUnits(Date.UTC(2026, 6, 10, 22, 0) / 1000, Date.UTC(2026, 6, 12, 20, 0) / 1000);
+  checks.push({
+    id: 'wednesday_triple_swap',
+    name: 'NY 17:00 rollover swap (Wed 3x, Tue 1x, Fri->Sun 0x)',
+    passed: wedRoll === 3 && tueRoll === 1 && wkndRoll === 0,
+    expected: 'Wed=3, Tue=1, Wknd=0',
+    actual: `Wed=${wedRoll}, Tue=${tueRoll}, Wknd=${wkndRoll}`,
+  });
+
+  // 11. USDJPY currency conversion: 1 lot, +0.150 JPY move @ exit 150.00 => 15,000 JPY / 150 = $100.00 gross mid
+  const jpyPnl = calcRealizedPnlBreakdown({
+    direction: 'LONG',
+    lots: 1.0,
+    spec: usdjpy,
+    entryMid: 149.85,
+    entryFill: 149.85,
+    entryHalfSpreadPrice: 0,
+    exitMid: 150.0,
+    exitFill: 150.0,
+    exitHalfSpreadPrice: 0,
+    commissionPerLotRoundTrip: 0,
+    swapUsdCost: 0,
+  });
+  checks.push({
+    id: 'currency_conversion_usdjpy',
+    name: 'USDJPY P&L converts JPY gain via 1/exitPrice ($100.00)',
+    passed: near(jpyPnl.netPnlUsd, 100.0, 0.01),
+    expected: '$100.00',
+    actual: `$${jpyPnl.netPnlUsd.toFixed(2)}`,
+  });
+
+  // 12. Floored micro-account lot sizing reports exact actual dollar risk (no R-multiple distortion)
+  // $1,000 @ 1% target ($10.00), EURUSD 5.2-pip SL ($52/lot) -> raw=0.1923 -> floor=0.19 -> actualRisk=$9.88
+  const sized = calcPositionLotsByRisk(1000, 1000, 1.0, 0.00052, eurusd, 1.1, 30);
+  checks.push({
+    id: 'actual_vs_target_r_mult',
+    name: 'Floored lot sizing exposes true actualRiskUsd ($9.88 on 0.19 lots)',
+    passed: sized.allowed && near(sized.lots, 0.19, 1e-4) && near(sized.riskUsd, 9.88, 0.02),
+    expected: '0.19 lots / $9.88 risk',
+    actual: sized.allowed ? `${sized.lots} lots / $${sized.riskUsd.toFixed(2)} risk` : `REJECTED (${sized.rejectionReason})`,
   });
 
   const passed = checks.filter((c) => c.passed).length;

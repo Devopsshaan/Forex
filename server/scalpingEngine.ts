@@ -10,6 +10,7 @@ import type { InstrumentConfig, OHLCBar, Timeframe } from '../src/shared/types.t
 import { MARKET_CENTERS, getZonedParts, isMarketCenterOpenAt } from '../src/shared/marketClock.ts';
 import { computeAtr, computeEma, computeRsi, classifyRegime } from './features.ts';
 import { countRolloverUnits, calcQuoteToUsdFactor } from './backtester.ts';
+import { buildCompletedHigherTimeframeSeries, type CompletedHtfSnapshot } from './htfConfirm.ts';
 
 export type ScalpingStrategyId =
   | 'A_london_orb'
@@ -37,7 +38,7 @@ export const SCALPING_STRATEGIES: Array<{
   { id: 'D_liquidity_sweep', name: 'D. Liquidity Sweep Reversal', requiresRealVolume: false, maxHoldingBars: 12, slAtrMult: 1.1, tpAtrMult: 1.8, summary: 'Wick sweep beyond 20-bar high/low that closes back inside the range.' },
   { id: 'E_vol_contraction', name: 'E. Volatility Contraction Breakout', requiresRealVolume: false, maxHoldingBars: 18, slAtrMult: 1.3, tpAtrMult: 2.4, summary: 'ATR(5)/ATR(20) < 0.65 compression squeeze breaking 12-bar range.' },
   { id: 'F_vwap_reversion', name: 'F. Session VWAP Mean Reversion', requiresRealVolume: true, maxHoldingBars: 12, slAtrMult: 1.2, tpAtrMult: 1.6, summary: 'Fades ±1.8σ distance from volume-weighted session VWAP; disabled when volume is absent.' },
-  { id: 'G_mtf_confirm', name: 'G. Multi-Timeframe Trend Confirm', requiresRealVolume: false, maxHoldingBars: 20, slAtrMult: 1.5, tpAtrMult: 2.5, summary: 'Causal EMA50/200 higher-TF proxy bias + EMA9/21 entry trigger.' },
+  { id: 'G_mtf_confirm', name: 'G. Multi-Timeframe Trend Confirm', requiresRealVolume: false, maxHoldingBars: 20, slAtrMult: 1.5, tpAtrMult: 2.5, summary: 'Strictly causal completed H1+H4 candle trend confirmation (H4+D1 on H1 base) + EMA9/21 trigger.' },
   { id: 'H_session_adaptive', name: 'H. Session-Dependent Adaptive', requiresRealVolume: false, maxHoldingBars: 16, slAtrMult: 1.3, tpAtrMult: 2.1, summary: 'Routes London ORB (LDN open), Trend Pullback (LDN/NY overlap), Vol Squeeze (other active), flat in dead zone.' },
   { id: 'I_no_trade', name: 'I. No-Trade Baseline', requiresRealVolume: false, maxHoldingBars: 0, slAtrMult: 1.0, tpAtrMult: 1.0, summary: 'Zero-risk benchmark: 0 trades, 0% return, 0% drawdown.' },
 ];
@@ -328,9 +329,10 @@ interface PrecomputedIndicators {
   vwapStd: number[];
   hasRealVolume: boolean;
   londonOrb: Map<string, { high: number; low: number; ready: boolean }>;
+  htfSeries: CompletedHtfSnapshot[];
 }
 
-function precomputeIndicators(bars: OHLCBar[]): PrecomputedIndicators {
+function precomputeIndicators(bars: OHLCBar[], timeframe: Timeframe): PrecomputedIndicators {
   const closes = bars.map((b) => b.close);
   const ema9 = computeEma(closes, 9);
   const ema20 = computeEma(closes, 20);
@@ -376,8 +378,9 @@ function precomputeIndicators(bars: OHLCBar[]): PrecomputedIndicators {
     }
   }
 
-  // Note: London ORB computed causally inside signal loop using ONLY bars up to i
-  return { ema9, ema20, ema21, ema50, ema200, atr5, atr14, atr20, rsi14, vwap, vwapStd, hasRealVolume, londonOrb: new Map() };
+  // Genuine strictly causal completed higher-timeframe (H1/H4 or H4/D1) candle series
+  const htfSeries = buildCompletedHigherTimeframeSeries(bars, timeframe);
+  return { ema9, ema20, ema21, ema50, ema200, atr5, atr14, atr20, rsi14, vwap, vwapStd, hasRealVolume, londonOrb: new Map(), htfSeries };
 }
 
 function getCausalLondonOpeningRange(bars: OHLCBar[], i: number): { high: number; low: number; valid: boolean } {
@@ -493,13 +496,13 @@ function scalpingSignalAt(
   };
 
   const evalMtf = (): 'LONG' | 'SHORT' | 'FLAT' => {
-    // Higher-TF bias proxy (EMA50/200) — on M5/M15 represents multi-hour trend
-    const biasLong = ind.ema50[i] > ind.ema200[i] && b.close > ind.ema200[i];
-    const biasShort = ind.ema50[i] < ind.ema200[i] && b.close < ind.ema200[i];
+    // Genuine completed higher-timeframe candle confirmation (H1+H4 for intraday, H4+D1 for H1)
+    const htf = ind.htfSeries[i];
+    if (!htf || htf.bias === 0) return 'FLAT';
     const crossUp = ind.ema9[i - 1] <= ind.ema21[i - 1] && ind.ema9[i] > ind.ema21[i];
     const crossDn = ind.ema9[i - 1] >= ind.ema21[i - 1] && ind.ema9[i] < ind.ema21[i];
-    if (biasLong && crossUp) return 'LONG';
-    if (biasShort && crossDn) return 'SHORT';
+    if (htf.bias === 1 && crossUp) return 'LONG';
+    if (htf.bias === -1 && crossDn) return 'SHORT';
     return 'FLAT';
   };
 
@@ -539,7 +542,7 @@ export function runScalpingBacktest(
   signalFilter?: (barIdx: number) => boolean
 ): ScalpingBacktestResult {
   const meta = SCALPING_STRATEGIES.find((s) => s.id === strategyId)!;
-  const ind = precomputeIndicators(bars);
+  const ind = precomputeIndicators(bars, timeframe);
 
   const allDayKeys: string[] = [];
   const daySeen = new Set<string>();
@@ -729,6 +732,7 @@ export function runScalpingBacktest(
               const entryPrice = sig === 'LONG' ? bar.open + halfSpread + slippagePrice : bar.open - halfSpread - slippagePrice;
               const sl = sig === 'LONG' ? entryPrice - stopDist : entryPrice + stopDist;
               const tp = sig === 'LONG' ? entryPrice + tpDist : entryPrice - tpDist;
+              const actualRiskUsd = lots * stopDist * perLotValue;
               tradeId++;
               openPos = {
                 id: tradeId,
@@ -740,7 +744,7 @@ export function runScalpingBacktest(
                 stopLoss: sl,
                 takeProfit: tp,
                 lots,
-                riskUsd,
+                riskUsd: actualRiskUsd > 0 ? actualRiskUsd : riskUsd,
                 spreadPipsAtEntry: eff.spreadPips,
                 entrySpreadCost: halfSpread * lots * contractSize * conv,
                 entrySlipLatCost: slippagePrice * lots * contractSize * conv,
@@ -755,12 +759,15 @@ export function runScalpingBacktest(
         }
       }
 
-      // Mark-to-market liquidation equity
+      // Mark-to-market liquidation equity (includes incurred commission & accrued rollover swap)
       let floating = 0;
       if (openPos) {
         const mark = openPos.direction === 'LONG' ? bar.close - halfSpread - slippagePrice : bar.close + halfSpread + slippagePrice;
         const diff = openPos.direction === 'LONG' ? mark - openPos.entryPrice : openPos.entryPrice - mark;
-        floating = diff * openPos.lots * contractSize * calcQuoteToUsdFactor(inst, mark) - openPos.commCost;
+        const accruedRoll = countRolloverUnits(openPos.entryTime, bar.timestamp);
+        const swapRate = openPos.direction === 'LONG' ? cfg.swapLongPerLot : cfg.swapShortPerLot;
+        const accruedSwap = accruedRoll * -swapRate * openPos.lots;
+        floating = diff * openPos.lots * contractSize * calcQuoteToUsdFactor(inst, mark) - openPos.commCost - accruedSwap;
       }
       const eq = balance + floating;
       if (eq > peakEquity) peakEquity = eq;
@@ -1041,7 +1048,7 @@ export function evaluateLiveScalpingSignal(
   const last = bars[bars.length - 1];
   const cfg = buildExecutionConfig(inst, 'normal', { initialBalance: accountBalance, riskPerTradePct });
   const eff = computeEffectiveSpreadPips(cfg, last.timestamp);
-  const ind = precomputeIndicators(bars);
+  const ind = precomputeIndicators(bars, timeframe);
   const regime = classifyRegime(
     ind.ema9[bars.length - 1],
     ind.ema50[bars.length - 1],

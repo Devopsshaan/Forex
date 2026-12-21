@@ -12,6 +12,7 @@ import type {
 } from '../src/shared/types.ts';
 import { buildFeatureMatrix, classifyRegime, computeAtr, computeEma, computeRsi } from './features.ts';
 import { MARKET_CENTERS, getZonedParts, isMarketCenterOpenAt } from '../src/shared/marketClock.ts';
+import { buildCompletedHigherTimeframeSeries, type CompletedHtfSnapshot } from './htfConfirm.ts';
 
 function computeSignalAt(
   i: number,
@@ -24,7 +25,8 @@ function computeSignalAt(
   atr: number[],
   strategyId: StrategyId,
   params: Record<string, number>,
-  neuralScores: Map<number, number>
+  neuralScores: Map<number, number>,
+  htfSeries: CompletedHtfSnapshot[] | null
 ): 'LONG' | 'SHORT' | 'FLAT' {
   if (strategyId === 'no_trade_baseline') return 'FLAT';
   if (i < 52) return 'FLAT';
@@ -124,14 +126,13 @@ function computeSignalAt(
   }
 
   if (strategyId === 'mtf_confirm') {
-    // Higher-timeframe trend proxy via EMA50/EMA200 alignment (strictly backward-looking)
-    if (i < 205) return 'FLAT';
-    const htfUp = ema50[i] > ema200[i] && b.close > ema200[i];
-    const htfDown = ema50[i] < ema200[i] && b.close < ema200[i];
+    // Genuine strictly causal completed higher-timeframe confirmation (H1+H4 for intraday, H4+D1 for H1)
+    const htf = htfSeries?.[i];
+    if (!htf || htf.bias === 0) return 'FLAT';
     const crossUp = emaFast[i - 1] <= emaSlow[i - 1] && emaFast[i] > emaSlow[i];
     const crossDown = emaFast[i - 1] >= emaSlow[i - 1] && emaFast[i] < emaSlow[i];
-    if (htfUp && crossUp) return 'LONG';
-    if (htfDown && crossDown) return 'SHORT';
+    if (htf.bias === 1 && crossUp) return 'LONG';
+    if (htf.bias === -1 && crossDown) return 'SHORT';
     return 'FLAT';
   }
 
@@ -274,6 +275,7 @@ export function runBacktest(
 
   const needsNeural = config.strategyId === 'neural_prediction' || config.strategyId === 'adaptive_ensemble';
   const neuralScores = needsNeural ? buildCausalNeuralScores(bars) : new Map<number, number>();
+  const htfSeries = config.strategyId === 'mtf_confirm' ? buildCompletedHigherTimeframeSeries(bars, config.timeframe) : null;
 
   const pipSize = instrument.pipSize;
   const contractSize = instrument.contractSize;
@@ -436,7 +438,8 @@ export function runBacktest(
         atr,
         config.strategyId,
         config.strategyParams ?? {},
-        neuralScores
+        neuralScores,
+        htfSeries
       );
 
       if (sig !== 'FLAT') {

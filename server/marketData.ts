@@ -1,5 +1,11 @@
 import crypto from 'node:crypto';
 import type { DatasetMeta, InstrumentConfig, OHLCBar, SessionInfo, Timeframe } from '../src/shared/types.ts';
+import {
+  MARKET_CENTERS,
+  findNextMarketCenterTransition,
+  getCenterUtcWindowForDay,
+  isMarketCenterOpenAt,
+} from '../src/shared/marketClock.ts';
 
 export const TIMEFRAME_SECONDS: Record<Timeframe, number> = {
   M1: 60,
@@ -312,75 +318,21 @@ export function parseCsvMarketData(
 }
 
 export function getGlobalTradingSessions(now = new Date()): SessionInfo[] {
-  const utcMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
-  const defs: Array<{
-    name: SessionInfo['name'];
-    sessionGroup: SessionInfo['sessionGroup'];
-    regionLabel: SessionInfo['regionLabel'];
-    currencies: string[];
-    openH: number;
-    closeH: number;
-    note: string;
-  }> = [
-    {
-      name: 'Sydney',
-      sessionGroup: 'ASIAN',
-      regionLabel: 'SYDNEY',
-      currencies: ['AUD', 'NZD', 'JPY'],
-      openH: 21,
-      closeH: 6,
-      note: 'Opens the Asian trading block; primary flow in AUD & NZD crosses',
-    },
-    {
-      name: 'Tokyo',
-      sessionGroup: 'ASIAN',
-      regionLabel: 'TOKYO',
-      currencies: ['AUD', 'NZD', 'JPY'],
-      openH: 0,
-      closeH: 9,
-      note: 'Core Asian liquidity window; drives JPY, AUD & NZD pairs (overlaps Sydney 00–06 UTC)',
-    },
-    {
-      name: 'London',
-      sessionGroup: 'LONDON',
-      regionLabel: 'EUROPEAN',
-      currencies: ['EUR', 'GBP', 'CHF'],
-      openH: 7,
-      closeH: 16,
-      note: 'European session; deepest global liquidity in EUR, GBP, CHF & XAUUSD',
-    },
-    {
-      name: 'New York',
-      sessionGroup: 'NEW YORK',
-      regionLabel: 'NORTH AMERICA',
-      currencies: ['USD', 'CAD'],
-      openH: 12,
-      closeH: 21,
-      note: 'North America session; peak USD, CAD & Gold volatility during London overlap (12–16 UTC)',
-    },
-  ];
-
-  return defs.map((d) => {
-    const openM = d.openH * 60;
-    const closeM = d.closeH * 60;
-    const isOpen =
-      openM < closeM ? utcMinutes >= openM && utcMinutes < closeM : utcMinutes >= openM || utcMinutes < closeM;
-    let minutesToChange = 0;
-    if (isOpen) {
-      minutesToChange = closeM >= utcMinutes ? closeM - utcMinutes : 1440 - utcMinutes + closeM;
-    } else {
-      minutesToChange = openM >= utcMinutes ? openM - utcMinutes : 1440 - utcMinutes + openM;
-    }
+  return MARKET_CENTERS.map((center) => {
+    const isOpen = isMarketCenterOpenAt(center, now);
+    const nextTransition = findNextMarketCenterTransition(center, now, !isOpen);
+    const minutesToChange = Math.max(0, Math.round((nextTransition.getTime() - now.getTime()) / 60000));
+    const win = getCenterUtcWindowForDay(center, now);
     return {
-      name: d.name,
-      sessionGroup: d.sessionGroup,
-      regionLabel: d.regionLabel,
-      currencies: d.currencies,
-      openUtcHour: d.openH,
-      closeUtcHour: d.closeH,
+      name: center.name as SessionInfo['name'],
+      sessionGroup: center.sessionGroup,
+      regionLabel: center.regionLabel,
+      currencies: center.currencies,
+      openUtcHour: Number((win.openUtcMin / 60).toFixed(2)),
+      closeUtcHour: Number((win.closeUtcMin / 60).toFixed(2)),
       isOpen,
       minutesToChange,
-      liquidityNote: d.note,
+      liquidityNote: `${center.liquidityNote} (${center.timeZone}, DST-aware)`,
     };
   });
 }
