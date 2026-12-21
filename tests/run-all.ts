@@ -569,5 +569,86 @@ test('Scalping live evaluator enforces daily loss stop, VWAP volume gate & min l
   assert.ok(/volume/i.test(vwap.rejectionReason ?? ''));
 });
 
+// ── FOREX EMPIRE 3.1 Tick Ingestion & Execution Engine Audit Tests ───────
+import {
+  aggregateTicksToBars,
+  mapBrokerSymbol,
+  parseBrokerTickCsv,
+  parseDukascopyBi5Buffer,
+} from '../server/tickData.ts';
+import { runExecutionAuditChecks, runTickExecutionProbe } from '../server/executionAudit.ts';
+
+test('Broker symbol mapping distinguishes spot XAUUSD from COMEX GC=F futures proxy', () => {
+  const spot = mapBrokerSymbol('XAUUSD.m');
+  assert.equal(spot.canonicalSymbol, 'XAUUSD');
+  assert.equal(spot.isFuturesProxy, false);
+  assert.equal(spot.spec.instrumentType, 'SPOT_METAL');
+
+  const fut = mapBrokerSymbol('GC=F');
+  assert.equal(fut.canonicalSymbol, 'XAUUSD');
+  assert.equal(fut.isFuturesProxy, true);
+  assert.equal(fut.spec.instrumentType, 'COMEX_FUTURES_PROXY');
+});
+
+test('MT5 tick CSV parser validates ask>=bid, deduplicates, flags outliers & assigns honest grade', () => {
+  const lines = ['<DATE>\t<TIME>\t<BID>\t<ASK>\t<LAST>\t<VOLUME>'];
+  for (let i = 0; i < 20; i++) {
+    lines.push(`2026.01.02\t08:00:${String(i).padStart(2, '0')}.100\t1.10000\t1.10012\t0\t1`);
+  }
+  lines.push('2026.01.02\t08:00:05.100\t1.10000\t1.10012\t0\t1'); // duplicate
+  lines.push('2026.01.02\t08:00:25.100\t1.10050\t1.10040\t0\t1'); // inverted ask < bid
+  lines.push('2026.01.02\t08:00:30.100\t1.10000\t1.10500\t0\t1'); // huge outlier spread (50p)
+  const { report, ticks } = parseBrokerTickCsv(lines.join('\n'), 'EURUSD.r', 'IC Markets');
+  assert.equal(report.canonicalSymbol, 'EURUSD');
+  assert.equal(report.sourceFormat, 'MT5_TICK_CSV');
+  assert.equal(report.duplicatesRemoved, 1);
+  assert.equal(report.invertedSpreadSkipped, 1);
+  assert.ok(report.outlierTicksFlagged >= 1);
+  assert.equal(report.validationGrade, 'SHORT_WINDOW_TICK');
+  assert.equal(ticks.length, 21);
+});
+
+test('Dukascopy binary .bi5 tick buffer decodes big-endian records accurately', () => {
+  const buf = Buffer.alloc(40); // 2 ticks
+  buf.writeUInt32BE(500, 0);
+  buf.writeInt32BE(110015, 4); // ask 1.10015
+  buf.writeInt32BE(110000, 8); // bid 1.10000
+  buf.writeFloatBE(2.5, 12);
+  buf.writeFloatBE(1.5, 16);
+  buf.writeUInt32BE(1200, 20);
+  buf.writeInt32BE(110010, 24); // inverted should be skipped
+  buf.writeInt32BE(110020, 28);
+  buf.writeFloatBE(1.0, 32);
+  buf.writeFloatBE(1.0, 36);
+  const ticks = parseDukascopyBi5Buffer(buf, 2026, 0, 2, 10, 'EURUSD');
+  assert.equal(ticks.length, 1);
+  assert.equal(ticks[0].bid, 1.1);
+  assert.equal(ticks[0].ask, 1.10015);
+  assert.equal(ticks[0].spreadPips, 1.5);
+});
+
+test('Tick-to-bar aggregation preserves true variable mean spread and tick probe checks bid/ask exits', () => {
+  const lines = ['Gmt time,Ask,Bid,AskVolume,BidVolume'];
+  for (let i = 0; i < 40; i++) {
+    const bid = (1.1 + i * 0.0001).toFixed(5);
+    const ask = (1.1 + i * 0.0001 + 0.00012).toFixed(5);
+    lines.push(`02.01.2026 08:00:${String(i).padStart(2, '0')}.000,${ask},${bid},2,2`);
+  }
+  const { report, ticks } = parseBrokerTickCsv(lines.join('\n'), 'EURUSD', 'Dukascopy CSV');
+  const bars = aggregateTicksToBars(ticks, 'M1', 5);
+  assert.equal(bars.length, 1);
+  assert.equal(bars[0].spreadPips, 1.2);
+  const trade = runTickExecutionProbe(ticks, report.contractSpec, 0, 'LONG', 0.001, 0.0015, 0.1, 100, 0.2, 7.0);
+  assert.ok(trade !== null);
+  assert.equal(trade.exitReason, 'TAKE_PROFIT');
+  assert.ok(trade.netPnlUsd > 0);
+});
+
+test('Independent execution engine deterministic audit checks pass 8/8 known-value identities', () => {
+  const res = runExecutionAuditChecks();
+  assert.equal(res.failed, 0, res.checks.filter((c) => !c.passed).map((c) => `${c.id}: ${c.actual} != ${c.expected}`).join('; '));
+  assert.equal(res.passed, 8);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

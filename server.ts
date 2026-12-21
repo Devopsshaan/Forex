@@ -11,20 +11,24 @@ import {
   getDatasetBars,
   getDb,
   getRiskConfig,
+  insertForwardSignalFill,
   insertPredictionLog,
   insertScalpingSignal,
   listAuditReports,
   listBacktestRuns,
   listDatasets,
+  listForwardSignalFills,
   listInstruments,
   listPaperTradeHistory,
   listPredictionLogs,
   listScalpingSignals,
+  listTickDatasets,
   resetPaperAccount,
   resolvePredictionOutcome,
   saveBacktestRun,
   saveDataset,
   saveRiskConfig,
+  saveTickDataset,
   upsertInstrument,
 } from './server/database.ts';
 import crypto from 'node:crypto';
@@ -33,6 +37,14 @@ import {
   SCALPING_STRATEGIES,
   type ScalpingStrategyId,
 } from './server/scalpingEngine.ts';
+import {
+  BROKER_CONTRACT_SPECS,
+  aggregateTicksToBars,
+  computeBarProvenanceDigest,
+  mapBrokerSymbol,
+  parseBrokerTickCsv,
+} from './server/tickData.ts';
+import { runExecutionAuditChecks } from './server/executionAudit.ts';
 import {
   getGlobalTradingSessions,
   getMarketDataToCsv,
@@ -966,6 +978,192 @@ async function startServer() {
     } catch (err) {
       res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to evaluate scalping signal' });
     }
+  });
+
+  // ── FOREX EMPIRE 3.1: Broker Tick Provenance, Execution Audit & Demo Fills ─
+  app.get('/api/data/provenance', (_req, res) => {
+    const tickDatasets = listTickDatasets();
+    const ohlcDatasets = listDatasets().filter((d) => !d.isSynthetic).map((d) => ({
+      ...d,
+      validationGrade: d.sourceType === 'CSV_IMPORT' ? 'BROKER_M1_OHLC' : 'EXPLORATORY_CANDLE_BASED',
+      isFuturesProxy: d.symbol === 'XAUUSD' && d.notes.includes('GC=F'),
+    }));
+    res.json({
+      tickDatasets,
+      ohlcDatasets,
+      contractSpecs: BROKER_CONTRACT_SPECS,
+      liveBrokerExecutionEnabled: false,
+    });
+  });
+
+  app.post('/api/data/import-ticks', (req, res) => {
+    const schema = z.object({
+      symbol: z.string().min(3).max(20),
+      brokerName: z.string().min(1).max(60).default('Imported Broker'),
+      sourceFormat: z.enum(['MT5_TICK_CSV', 'DUKASCOPY_TICK_CSV', 'GENERIC_TICK_CSV']).optional(),
+      csvText: z.string().min(30).max(20_000_000),
+      aggregateTimeframe: z.enum(['M1', 'M5']).default('M1'),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid tick CSV payload', details: parsed.error.issues });
+    try {
+      const { report, ticks } = parseBrokerTickCsv(
+        parsed.data.csvText,
+        parsed.data.symbol,
+        parsed.data.brokerName,
+        parsed.data.sourceFormat
+      );
+      saveTickDataset(report, ticks);
+
+      // Also aggregate into real variable-spread OHLC bars when enough ticks exist
+      let aggregatedDataset: DatasetMeta | null = null;
+      const tf = parsed.data.aggregateTimeframe;
+      const aggBars = aggregateTicksToBars(ticks, tf, report.contractSpec.digits);
+      if (aggBars.length >= 30) {
+        const digest = computeBarProvenanceDigest(aggBars);
+        aggregatedDataset = {
+          id: `tickbar_${report.canonicalSymbol}_${tf}_${digest.slice(0, 8)}`,
+          symbol: report.canonicalSymbol,
+          timeframe: tf,
+          sourceType: 'CSV_IMPORT',
+          status: 'HISTORICAL',
+          version: `ticks-${digest.slice(0, 8)}`,
+          rowCount: aggBars.length,
+          firstTimestamp: aggBars[0].timestamp,
+          lastTimestamp: aggBars[aggBars.length - 1].timestamp,
+          importedAt: new Date().toISOString(),
+          missingBarsCount: report.suspiciousIntradayGaps,
+          duplicateCount: report.duplicatesRemoved,
+          invalidOhlcCount: report.invalidQuotesSkipped + report.invertedSpreadSkipped,
+          isSynthetic: false,
+          sha256: digest,
+          notes: `Aggregated from ${report.tickCount} REAL ${report.sourceFormat} ticks (${report.brokerName}). Variable observed mean spread: ${report.spreadMeanPips}p (p95: ${report.spreadP95Pips}p). Validation grade: ${report.validationGrade}.`,
+        };
+        saveDataset(aggregatedDataset, aggBars);
+      }
+      res.json({ ok: true, report, aggregatedDataset, aggregatedBarsCount: aggBars.length });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Tick CSV import failed' });
+    }
+  });
+
+  app.post('/api/execution/verify', (_req, res) => {
+    const audit = runExecutionAuditChecks();
+    res.json({ ok: audit.failed === 0, executedAtUtc: new Date().toISOString(), ...audit });
+  });
+
+  app.get('/api/adapters/demo-status', (_req, res) => {
+    res.json({
+      liveBrokerExecutionEnabled: false,
+      adapters: [
+        {
+          id: 'mt5_tick_csv',
+          name: 'MetaTrader 5 Historical / Demo CSV Bridge',
+          mode: 'READ_ONLY_IMPORT',
+          status: 'READY_FOR_FILE_IMPORT',
+          note: 'Export ticks from MT5 Symbols -> Ticks -> Export Ticks (.csv/.tsv) and upload in Data Management.',
+        },
+        {
+          id: 'dukascopy_bi5_local',
+          name: 'Dukascopy Historical Tick CLI (scripts/import-dukascopy-or-mt5.ts)',
+          mode: 'LOCAL_CLI',
+          status: 'EXTERNAL_HOST_TIMEOUT_IN_CONTAINER',
+          note: 'datafeed.dukascopy.com timed out from this cloud container; run locally to import >=12m bid/ask ticks.',
+        },
+        {
+          id: 'yahoo_public_ohlc',
+          name: 'Yahoo Finance Public OHLC Feed',
+          mode: 'READ_ONLY_LIVE_POLL',
+          status: 'CONNECTED_EXPLORATORY',
+          note: 'Real FX =X & COMEX GC=F OHLC only (no bid/ask spread or Spot XAUUSD). NOT execution-grade.',
+        },
+      ],
+    });
+  });
+
+  app.get('/api/scalping/forward-stats', (_req, res) => {
+    const signals = listScalpingSignals(200);
+    const fills = listForwardSignalFills(200);
+    const paper = getPaperAccountSnapshot();
+    const rejections: Record<string, number> = {};
+    for (const s of signals) {
+      if (s.rejectionReason) {
+        const key = s.rejectionReason.slice(0, 60);
+        rejections[key] = (rejections[key] ?? 0) + 1;
+      }
+    }
+    const filledOnly = fills.filter((f) => f.fillStatus !== 'REJECTED');
+    const avgLatencyMs = filledOnly.length > 0 ? Number((filledOnly.reduce((a, b) => a + b.latencyMs, 0) / filledOnly.length).toFixed(1)) : 0;
+    const avgSlippagePips = filledOnly.length > 0 ? Number((filledOnly.reduce((a, b) => a + b.slippagePips, 0) / filledOnly.length).toFixed(3)) : 0;
+    const avgSpreadPips = filledOnly.length > 0 ? Number((filledOnly.reduce((a, b) => a + b.actualSpreadPips, 0) / filledOnly.length).toFixed(3)) : 0;
+    const totalRealizedPnlUsd = Number(fills.reduce((a, b) => a + (b.realizedPnlUsd ?? 0), 0).toFixed(2));
+    res.json({
+      liveBrokerExecutionEnabled: false,
+      totalSignalsLogged: signals.length,
+      activeSignalsCount: signals.filter((s) => s.signal !== 'NO_TRADE').length,
+      noTradeSignalsCount: signals.filter((s) => s.signal === 'NO_TRADE').length,
+      totalFillsRecorded: fills.length,
+      avgLatencyMs,
+      avgSlippagePips,
+      avgSpreadPips,
+      totalRealizedPnlUsd,
+      dailyPnlUsd: Number(paper.account.dailyPnl.toFixed(2)),
+      totalDrawdownPct: Number(paper.account.totalDrawdownPct.toFixed(2)),
+      rejections,
+      recentFills: fills.slice(0, 30),
+    });
+  });
+
+  app.post('/api/scalping/fills/record', (req, res) => {
+    const schema = z.object({
+      signalId: z.string().min(3).max(60),
+      brokerSource: z.string().min(2).max(60).default('MT5 Demo Manual Log'),
+      symbol: z.string().min(3).max(20),
+      direction: z.enum(['LONG', 'SHORT']),
+      signalPrice: z.number().positive(),
+      fillPrice: z.number().positive(),
+      actualSpreadPips: z.number().min(0).max(100),
+      latencyMs: z.number().int().min(0).max(60000).default(150),
+      requestedLots: z.number().positive().max(100),
+      filledLots: z.number().min(0).max(100),
+      fillStatus: z.enum(['FILLED', 'PARTIAL', 'REJECTED']).default('FILLED'),
+      rejectionReason: z.string().max(120).nullable().optional(),
+      realizedPnlUsd: z.number().nullable().optional(),
+      signalTimestampMs: z.number().int().positive().optional(),
+      fillTimestampMs: z.number().int().positive().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid forward fill payload', details: parsed.error.issues });
+
+    const p = parsed.data;
+    const mapped = mapBrokerSymbol(p.symbol);
+    const dirSign = p.direction === 'LONG' ? 1 : -1;
+    const slippagePips = Number((((p.fillPrice - p.signalPrice) * dirSign) / mapped.spec.pipSize).toFixed(3));
+    const sigTs = p.signalTimestampMs ?? Date.now() - p.latencyMs;
+    const fillTs = p.fillTimestampMs ?? Date.now();
+    const record = {
+      id: `fill_${crypto.randomBytes(6).toString('hex')}`,
+      signalId: p.signalId,
+      recordedAt: new Date().toISOString(),
+      brokerSource: p.brokerSource,
+      symbol: mapped.canonicalSymbol,
+      direction: p.direction,
+      signalTimestampMs: sigTs,
+      fillTimestampMs: fillTs,
+      latencyMs: Math.max(0, fillTs - sigTs),
+      signalPrice: p.signalPrice,
+      fillPrice: p.fillPrice,
+      slippagePips,
+      actualSpreadPips: p.actualSpreadPips,
+      requestedLots: p.requestedLots,
+      filledLots: p.filledLots,
+      fillStatus: p.fillStatus,
+      rejectionReason: p.rejectionReason ?? null,
+      realizedPnlUsd: p.realizedPnlUsd ?? null,
+      liveExecutionEnabled: false as const,
+    };
+    insertForwardSignalFill(record);
+    res.json({ ok: true, fill: record });
   });
 
   // ── Risk Management ────────────────────────────────────────────────────

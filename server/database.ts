@@ -13,6 +13,7 @@ import type {
   RiskConfig,
   AuditReport,
 } from '../src/shared/types.ts';
+import type { NormalizedTick, TickQualityReport } from './tickData.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_PATH = path.resolve(DATA_DIR, 'forex_empire.sqlite');
@@ -406,6 +407,82 @@ function runMigrations(db: DatabaseSync): void {
     BEFORE DELETE ON scalping_signals
     BEGIN
       SELECT RAISE(ABORT, 'Logged scalping signals cannot be deleted');
+    END;
+
+    CREATE TABLE IF NOT EXISTS tick_datasets (
+      dataset_id TEXT PRIMARY KEY,
+      raw_symbol TEXT NOT NULL,
+      canonical_symbol TEXT NOT NULL,
+      broker_name TEXT NOT NULL,
+      source_format TEXT NOT NULL,
+      instrument_type TEXT NOT NULL,
+      validation_grade TEXT NOT NULL,
+      tick_count INTEGER NOT NULL,
+      first_timestamp_ms INTEGER NOT NULL,
+      last_timestamp_ms INTEGER NOT NULL,
+      active_trading_days INTEGER NOT NULL,
+      span_days REAL NOT NULL,
+      duplicates_removed INTEGER NOT NULL,
+      invalid_quotes_skipped INTEGER NOT NULL,
+      inverted_spread_skipped INTEGER NOT NULL,
+      outlier_ticks_flagged INTEGER NOT NULL,
+      weekend_gaps_skipped INTEGER NOT NULL,
+      suspicious_intraday_gaps INTEGER NOT NULL,
+      spread_min_pips REAL NOT NULL,
+      spread_median_pips REAL NOT NULL,
+      spread_mean_pips REAL NOT NULL,
+      spread_p95_pips REAL NOT NULL,
+      spread_max_pips REAL NOT NULL,
+      has_real_volume INTEGER NOT NULL,
+      sha256 TEXT NOT NULL,
+      imported_at TEXT NOT NULL,
+      report_json TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS tick_records (
+      dataset_id TEXT NOT NULL,
+      timestamp_ms INTEGER NOT NULL,
+      bid REAL NOT NULL,
+      ask REAL NOT NULL,
+      bid_volume REAL NOT NULL,
+      ask_volume REAL NOT NULL,
+      spread_pips REAL NOT NULL,
+      FOREIGN KEY (dataset_id) REFERENCES tick_datasets(dataset_id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_tick_records_ds_ts ON tick_records(dataset_id, timestamp_ms);
+
+    CREATE TABLE IF NOT EXISTS forward_signal_fills (
+      id TEXT PRIMARY KEY,
+      signal_id TEXT NOT NULL,
+      recorded_at TEXT NOT NULL,
+      broker_source TEXT NOT NULL,
+      symbol TEXT NOT NULL,
+      direction TEXT NOT NULL,
+      signal_timestamp_ms INTEGER NOT NULL,
+      fill_timestamp_ms INTEGER NOT NULL,
+      latency_ms INTEGER NOT NULL,
+      signal_price REAL NOT NULL,
+      fill_price REAL NOT NULL,
+      slippage_pips REAL NOT NULL,
+      actual_spread_pips REAL NOT NULL,
+      requested_lots REAL NOT NULL,
+      filled_lots REAL NOT NULL,
+      fill_status TEXT NOT NULL,
+      rejection_reason TEXT,
+      realized_pnl_usd REAL,
+      live_execution_enabled INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TRIGGER IF NOT EXISTS prevent_forward_fill_update
+    BEFORE UPDATE ON forward_signal_fills
+    BEGIN
+      SELECT RAISE(ABORT, 'Forward signal-vs-fill audit records are immutable');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS prevent_forward_fill_delete
+    BEFORE DELETE ON forward_signal_fills
+    BEGIN
+      SELECT RAISE(ABORT, 'Forward signal-vs-fill audit records cannot be deleted');
     END;
   `);
 
@@ -1088,6 +1165,167 @@ export function listScalpingSignals(limit = 50): ScalpingSignalRecord[] {
     dailyPnlAtSignal: Number(r.daily_pnl_at_signal),
     drawdownPctAtSignal: Number(r.drawdown_pct_at_signal),
     noTradeStatus: Boolean(r.no_trade_status),
+    liveExecutionEnabled: false,
+  }));
+}
+
+export function saveTickDataset(report: TickQualityReport, ticks: NormalizedTick[]): void {
+  const db = getDb();
+  db.exec('BEGIN TRANSACTION');
+  try {
+    db.prepare(`
+      INSERT OR REPLACE INTO tick_datasets (
+        dataset_id, raw_symbol, canonical_symbol, broker_name, source_format, instrument_type,
+        validation_grade, tick_count, first_timestamp_ms, last_timestamp_ms, active_trading_days,
+        span_days, duplicates_removed, invalid_quotes_skipped, inverted_spread_skipped,
+        outlier_ticks_flagged, weekend_gaps_skipped, suspicious_intraday_gaps,
+        spread_min_pips, spread_median_pips, spread_mean_pips, spread_p95_pips, spread_max_pips,
+        has_real_volume, sha256, imported_at, report_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      report.datasetId,
+      report.rawSymbol,
+      report.canonicalSymbol,
+      report.brokerName,
+      report.sourceFormat,
+      report.instrumentType,
+      report.validationGrade,
+      report.tickCount,
+      report.firstTimestampMs,
+      report.lastTimestampMs,
+      report.activeTradingDays,
+      report.spanDays,
+      report.duplicatesRemoved,
+      report.invalidQuotesSkipped,
+      report.invertedSpreadSkipped,
+      report.outlierTicksFlagged,
+      report.weekendGapsSkipped,
+      report.suspiciousIntradayGaps,
+      report.spreadMinPips,
+      report.spreadMedianPips,
+      report.spreadMeanPips,
+      report.spreadP95Pips,
+      report.spreadMaxPips,
+      report.hasRealVolume ? 1 : 0,
+      report.sha256,
+      report.importedAt,
+      JSON.stringify(report)
+    );
+
+    db.prepare('DELETE FROM tick_records WHERE dataset_id = ?').run(report.datasetId);
+    const ins = db.prepare(`
+      INSERT INTO tick_records (dataset_id, timestamp_ms, bid, ask, bid_volume, ask_volume, spread_pips)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const t of ticks) {
+      ins.run(report.datasetId, t.timestampMs, t.bid, t.ask, t.bidVolume, t.askVolume, t.spreadPips);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+export function listTickDatasets(): TickQualityReport[] {
+  const db = getDb();
+  const rows = db.prepare('SELECT report_json FROM tick_datasets ORDER BY imported_at DESC').all() as Array<{ report_json: string }>;
+  return rows.map((r) => JSON.parse(r.report_json) as TickQualityReport);
+}
+
+export function getTickDatasetTicks(datasetId: string, limit = 100000): NormalizedTick[] {
+  const db = getDb();
+  const rows = db
+    .prepare('SELECT timestamp_ms, bid, ask, bid_volume, ask_volume, spread_pips FROM tick_records WHERE dataset_id = ? ORDER BY timestamp_ms ASC LIMIT ?')
+    .all(datasetId, limit) as Array<Record<string, unknown>>;
+  return rows.map((r) => ({
+    timestampMs: Number(r.timestamp_ms),
+    bid: Number(r.bid),
+    ask: Number(r.ask),
+    bidVolume: Number(r.bid_volume),
+    askVolume: Number(r.ask_volume),
+    spreadPips: Number(r.spread_pips),
+  }));
+}
+
+export interface ForwardSignalFillRecord {
+  id: string;
+  signalId: string;
+  recordedAt: string;
+  brokerSource: string;
+  symbol: string;
+  direction: 'LONG' | 'SHORT';
+  signalTimestampMs: number;
+  fillTimestampMs: number;
+  latencyMs: number;
+  signalPrice: number;
+  fillPrice: number;
+  slippagePips: number;
+  actualSpreadPips: number;
+  requestedLots: number;
+  filledLots: number;
+  fillStatus: 'FILLED' | 'PARTIAL' | 'REJECTED';
+  rejectionReason: string | null;
+  realizedPnlUsd: number | null;
+  liveExecutionEnabled: false;
+}
+
+export function insertForwardSignalFill(rec: ForwardSignalFillRecord): void {
+  const db = getDb();
+  db.prepare(`
+    INSERT INTO forward_signal_fills (
+      id, signal_id, recorded_at, broker_source, symbol, direction,
+      signal_timestamp_ms, fill_timestamp_ms, latency_ms, signal_price, fill_price,
+      slippage_pips, actual_spread_pips, requested_lots, filled_lots, fill_status,
+      rejection_reason, realized_pnl_usd, live_execution_enabled
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    rec.id,
+    rec.signalId,
+    rec.recordedAt,
+    rec.brokerSource,
+    rec.symbol,
+    rec.direction,
+    rec.signalTimestampMs,
+    rec.fillTimestampMs,
+    rec.latencyMs,
+    rec.signalPrice,
+    rec.fillPrice,
+    rec.slippagePips,
+    rec.actualSpreadPips,
+    rec.requestedLots,
+    rec.filledLots,
+    rec.fillStatus,
+    rec.rejectionReason,
+    rec.realizedPnlUsd,
+    0
+  );
+}
+
+export function listForwardSignalFills(limit = 50): ForwardSignalFillRecord[] {
+  const db = getDb();
+  const rows = db
+    .prepare('SELECT * FROM forward_signal_fills ORDER BY recorded_at DESC LIMIT ?')
+    .all(limit) as Array<Record<string, unknown>>;
+  return rows.map((r) => ({
+    id: String(r.id),
+    signalId: String(r.signal_id),
+    recordedAt: String(r.recorded_at),
+    brokerSource: String(r.broker_source),
+    symbol: String(r.symbol),
+    direction: r.direction as 'LONG' | 'SHORT',
+    signalTimestampMs: Number(r.signal_timestamp_ms),
+    fillTimestampMs: Number(r.fill_timestamp_ms),
+    latencyMs: Number(r.latency_ms),
+    signalPrice: Number(r.signal_price),
+    fillPrice: Number(r.fill_price),
+    slippagePips: Number(r.slippage_pips),
+    actualSpreadPips: Number(r.actual_spread_pips),
+    requestedLots: Number(r.requested_lots),
+    filledLots: Number(r.filled_lots),
+    fillStatus: r.fill_status as ForwardSignalFillRecord['fillStatus'],
+    rejectionReason: r.rejection_reason === null ? null : String(r.rejection_reason),
+    realizedPnlUsd: r.realized_pnl_usd === null ? null : Number(r.realized_pnl_usd),
     liveExecutionEnabled: false,
   }));
 }

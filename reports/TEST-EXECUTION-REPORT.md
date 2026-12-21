@@ -1,26 +1,23 @@
-# FOREX EMPIRE 3.0 — Test & Study Execution Report
+# FOREX EMPIRE 3.1 — Test & Validation Execution Report
 
-**Generated:** 2026-12-21T16:28:40.753Z
-**Research Script:** `npx tsx scripts/run-scalping-study.ts`
-**Study Runtime:** **49.06s**
-**Machine-Readable Artifacts:**
-- `reports/scalping-study-summary.json`
-- `reports/scalping-trades-oos.csv` (2188 simulated OOS pessimistic trades logged)
+**Generated:** 2026-12-21T17:00:49.759Z
+**Audited Base Commit:** `244e2055dd44486afbd4dbe0d086ccf867622a68`
+**Study Script:** `npx tsx scripts/run-validation-3.1.ts` (runtime: **37.56s**)
+**Machine-Readable Artifacts:** `reports/validation-3.1-summary.json`, `reports/validation-3.1-oos-trades.csv` (1485 untouched holdout trades)
 
-## Study Execution Checks
-- Priority instruments probed: `EURUSD`, `GBPUSD`, `USDJPY`, `XAUUSD (GC=F)`
-- M5 60d runs completed: **36** normal + **36** pessimistic full, **36** normal + **36** pessimistic OOS
-- H1 730d OOS runs completed: **36** normal + **36** pessimistic
-- M1 7d short-window runs completed: **36** exploratory
-- Phase 4 AI regime models evaluated: **16** model-instrument runs
-- Phase 8 micro-account scenarios evaluated: **192**
-- Multiple-testing summary (36 M5 OOS hypotheses): `PAPER TRADING CANDIDATE`: 0, `RESEARCH ONLY`: 5, `INSUFFICIENT DATA`: 9, `REJECTED`: 22
-
-## Automated Verification Results (Final Run)
-- Unit tests (`npx tsx tests/run-all.ts`): **26 passed, 0 failed**
-- TypeScript check (`tsc --noEmit`): **PASS**
-- Production build (`compile_applet`): **PASS**
-- Independent System Audit (`POST /api/audit/run`): **13 passed, 0 failed**
-- Phase 9 signal API (`POST /api/scalping/signals/evaluate` & `GET /api/scalping/signals`): **PASS** (`ok: true`, `liveExecutionEnabled: false`, immutable SQLite row logged)
-- Security ZIP export (`GET /api/export/zip`): **433,720 bytes**, **114 files**, **0 missing required reports/logs**, **0 leaked `.sqlite*`/`.env` files**
-
+## Execution Summary
+- Phase 3 deterministic execution audit checks: **8/8 passed**
+- Phase 4 walk-forward + final 20% holdout tally (36 hypotheses): `CANDIDATE`=0, `RESEARCH ONLY`=5, `INSUFFICIENT DATA`=10, `REJECTED`=21
+- Phase 6 micro-account scenarios executed: **192**
+- Deterministic unit test suite (`npx tsx tests/run-all.ts`): **31 passed, 0 failed**
+- TypeScript check (`tsc --noEmit` via `lint_applet`): **0 errors** (fixed 1 index-vs-value typo in `server/tickData.ts:375`)
+- Production Vite build (`compile_applet`): **succeeded**
+- Live API smoke tests (`http://localhost:3000`):
+  - `GET /api/health` → `ok: true`, `liveBrokerExecutionEnabled: false`
+  - `GET /api/data/provenance` → `tickDatasets: 0` (honestly classified `EXPLORATORY_CANDLE_BASED`)
+  - `POST /api/execution/verify` → **8/8 passed, 0 failed**
+  - `GET /api/adapters/demo-status` → **3 demo adapters**
+  - `GET /api/scalping/forward-stats` → `totalFills: 0` (immutable ledger active)
+  - `POST /api/audit/run` → **13/13 passed**
+- Clean ZIP export (`GET /api/export/zip`): **548,627 bytes**, **129 entries**, all **8/8** required 3.1 markdown reports + `validation-3.1-summary.json` + `validation-3.1-oos-trades.csv` present under `FOREX-EMPIRE/reports/`, **0 leaked** `.sqlite`/`.wal`/`.shm`/`data/`/`.env` files.
+- Git status: Local container has no `.git` directory; remote `HEAD` verified at `244e2055dd44486afbd4dbe0d086ccf867622a68`. No branch was pushed from the container.

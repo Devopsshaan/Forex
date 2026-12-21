@@ -14,6 +14,7 @@ import {
 } from '../../shared/marketClock.ts';
 import { CandlestickChart } from '../CandlestickChart.tsx';
 import { PressureSeriesChart } from '../Charts.tsx';
+import { BrokerTickPanel } from '../BrokerTickPanel.tsx';
 
 interface MarketViewProps {
   overview: OverviewResponse | null;
@@ -2028,6 +2029,9 @@ export function MarketDataView({
         {message && <div className="mt-2 text-xs text-emerald-400">{message}</div>}
         {error && <div className="mt-2 text-xs text-red-400">{error}</div>}
       </div>
+
+      {/* FOREX EMPIRE 3.1: Real Broker Bid/Ask Tick Ingestion & Provenance */}
+      <BrokerTickPanel onRefreshAll={onRefreshAll} />
 
       {/* Stored Datasets table */}
       <div className="border border-[#2a2e39] bg-[#1e222d]">

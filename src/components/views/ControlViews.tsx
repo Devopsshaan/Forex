@@ -21,6 +21,7 @@ import {
   type ScalpingSignalEntry,
   type ScalpingStrategyId,
 } from '../../lib/api.ts';
+import { ForwardFillPanel } from '../ForwardFillPanel.tsx';
 
 export function PredictionHistoryView() {
   const [logs, setLogs] = useState<PredictionLogEntry[]>([]);
@@ -544,6 +545,9 @@ export function PaperTradingView({
           </table>
         </div>
       </div>
+
+      {/* FOREX EMPIRE 3.1: Forward Signal-vs-Fill Audit & Demo Adapters */}
+      <ForwardFillPanel recentSignals={scalpLogs} />
     </div>
   );
 }

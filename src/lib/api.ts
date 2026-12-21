@@ -392,6 +392,109 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  getDataProvenance: () =>
+    request<{
+      tickDatasets: Array<{
+        datasetId: string;
+        rawSymbol: string;
+        canonicalSymbol: string;
+        brokerName: string;
+        sourceFormat: string;
+        instrumentType: string;
+        validationGrade: string;
+        tickCount: number;
+        activeTradingDays: number;
+        spanDays: number;
+        duplicatesRemoved: number;
+        invertedSpreadSkipped: number;
+        outlierTicksFlagged: number;
+        suspiciousIntradayGaps: number;
+        spreadMinPips: number;
+        spreadMedianPips: number;
+        spreadMeanPips: number;
+        spreadP95Pips: number;
+        spreadMaxPips: number;
+        hasRealVolume: boolean;
+        sha256: string;
+        importedAt: string;
+        warnings: string[];
+      }>;
+      ohlcDatasets: Array<DatasetMeta & { validationGrade: string; isFuturesProxy: boolean }>;
+      liveBrokerExecutionEnabled: boolean;
+    }>('/api/data/provenance'),
+  importBrokerTicks: (payload: {
+    symbol: string;
+    brokerName: string;
+    sourceFormat?: 'MT5_TICK_CSV' | 'DUKASCOPY_TICK_CSV' | 'GENERIC_TICK_CSV';
+    csvText: string;
+    aggregateTimeframe?: 'M1' | 'M5';
+  }) =>
+    request<{ ok: boolean; report: Record<string, unknown>; aggregatedBarsCount: number }>('/api/data/import-ticks', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  verifyExecutionEngine: () =>
+    request<{
+      ok: boolean;
+      passed: number;
+      failed: number;
+      checks: Array<{ id: string; name: string; passed: boolean; expected: string; actual: string }>;
+    }>('/api/execution/verify', { method: 'POST' }),
+  getDemoAdapterStatus: () =>
+    request<{
+      liveBrokerExecutionEnabled: boolean;
+      adapters: Array<{ id: string; name: string; mode: string; status: string; note: string }>;
+    }>('/api/adapters/demo-status'),
+  getForwardStats: () =>
+    request<{
+      liveBrokerExecutionEnabled: boolean;
+      totalSignalsLogged: number;
+      activeSignalsCount: number;
+      noTradeSignalsCount: number;
+      totalFillsRecorded: number;
+      avgLatencyMs: number;
+      avgSlippagePips: number;
+      avgSpreadPips: number;
+      totalRealizedPnlUsd: number;
+      dailyPnlUsd: number;
+      totalDrawdownPct: number;
+      rejections: Record<string, number>;
+      recentFills: Array<{
+        id: string;
+        signalId: string;
+        recordedAt: string;
+        brokerSource: string;
+        symbol: string;
+        direction: 'LONG' | 'SHORT';
+        latencyMs: number;
+        signalPrice: number;
+        fillPrice: number;
+        slippagePips: number;
+        actualSpreadPips: number;
+        filledLots: number;
+        fillStatus: string;
+        realizedPnlUsd: number | null;
+      }>;
+    }>('/api/scalping/forward-stats'),
+  recordForwardFill: (payload: {
+    signalId: string;
+    brokerSource: string;
+    symbol: string;
+    direction: 'LONG' | 'SHORT';
+    signalPrice: number;
+    fillPrice: number;
+    actualSpreadPips: number;
+    latencyMs: number;
+    requestedLots: number;
+    filledLots: number;
+    fillStatus: 'FILLED' | 'PARTIAL' | 'REJECTED';
+    rejectionReason?: string | null;
+    realizedPnlUsd?: number | null;
+  }) =>
+    request<{ ok: boolean }>('/api/scalping/fills/record', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };
 
 export function formatTs(unixSeconds: number | null | undefined): string {
