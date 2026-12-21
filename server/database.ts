@@ -368,6 +368,45 @@ function runMigrations(db: DatabaseSync): void {
       value_json TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS scalping_signals (
+      id TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL,
+      bar_timestamp INTEGER NOT NULL,
+      symbol TEXT NOT NULL,
+      timeframe TEXT NOT NULL,
+      strategy_id TEXT NOT NULL,
+      data_status TEXT NOT NULL,
+      session_bucket TEXT NOT NULL,
+      regime TEXT NOT NULL,
+      signal TEXT NOT NULL,
+      entry_price REAL NOT NULL,
+      stop_loss REAL,
+      take_profit REAL,
+      estimated_spread_pips REAL NOT NULL,
+      estimated_cost_usd REAL NOT NULL,
+      model_confidence REAL,
+      model_calibration_status TEXT NOT NULL,
+      risk_amount_usd REAL NOT NULL,
+      computed_lots REAL NOT NULL,
+      rejection_reason TEXT,
+      daily_pnl_at_signal REAL NOT NULL,
+      drawdown_pct_at_signal REAL NOT NULL,
+      no_trade_status INTEGER NOT NULL,
+      live_execution_enabled INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TRIGGER IF NOT EXISTS prevent_scalping_signal_update
+    BEFORE UPDATE ON scalping_signals
+    BEGIN
+      SELECT RAISE(ABORT, 'Logged scalping signals are immutable once recorded');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS prevent_scalping_signal_delete
+    BEFORE DELETE ON scalping_signals
+    BEGIN
+      SELECT RAISE(ABORT, 'Logged scalping signals cannot be deleted');
+    END;
   `);
 
   // Record migration v1
@@ -953,6 +992,104 @@ export function createDatabaseBackup(): { backupFile: string; bytes: number; cre
     bytes: stat.size,
     createdAt: new Date().toISOString(),
   };
+}
+
+export interface ScalpingSignalRecord {
+  id: string;
+  createdAt: string;
+  barTimestamp: number;
+  symbol: string;
+  timeframe: string;
+  strategyId: string;
+  dataStatus: string;
+  sessionBucket: string;
+  regime: string;
+  signal: 'LONG' | 'SHORT' | 'NO_TRADE';
+  entryPrice: number;
+  stopLoss: number | null;
+  takeProfit: number | null;
+  estimatedSpreadPips: number;
+  estimatedCostUsd: number;
+  modelConfidence: number | null;
+  modelCalibrationStatus: string;
+  riskAmountUsd: number;
+  computedLots: number;
+  rejectionReason: string | null;
+  dailyPnlAtSignal: number;
+  drawdownPctAtSignal: number;
+  noTradeStatus: boolean;
+  liveExecutionEnabled: false;
+}
+
+export function insertScalpingSignal(rec: ScalpingSignalRecord): void {
+  const db = getDb();
+  db.prepare(`
+    INSERT INTO scalping_signals (
+      id, created_at, bar_timestamp, symbol, timeframe, strategy_id, data_status,
+      session_bucket, regime, signal, entry_price, stop_loss, take_profit,
+      estimated_spread_pips, estimated_cost_usd, model_confidence, model_calibration_status,
+      risk_amount_usd, computed_lots, rejection_reason, daily_pnl_at_signal,
+      drawdown_pct_at_signal, no_trade_status, live_execution_enabled
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    rec.id,
+    rec.createdAt,
+    rec.barTimestamp,
+    rec.symbol,
+    rec.timeframe,
+    rec.strategyId,
+    rec.dataStatus,
+    rec.sessionBucket,
+    rec.regime,
+    rec.signal,
+    rec.entryPrice,
+    rec.stopLoss,
+    rec.takeProfit,
+    rec.estimatedSpreadPips,
+    rec.estimatedCostUsd,
+    rec.modelConfidence,
+    rec.modelCalibrationStatus,
+    rec.riskAmountUsd,
+    rec.computedLots,
+    rec.rejectionReason,
+    rec.dailyPnlAtSignal,
+    rec.drawdownPctAtSignal,
+    rec.noTradeStatus ? 1 : 0,
+    0
+  );
+}
+
+export function listScalpingSignals(limit = 50): ScalpingSignalRecord[] {
+  const db = getDb();
+  const rows = db
+    .prepare('SELECT * FROM scalping_signals ORDER BY created_at DESC LIMIT ?')
+    .all(limit) as Array<Record<string, unknown>>;
+  return rows.map((r) => ({
+    id: String(r.id),
+    createdAt: String(r.created_at),
+    barTimestamp: Number(r.bar_timestamp),
+    symbol: String(r.symbol),
+    timeframe: String(r.timeframe),
+    strategyId: String(r.strategy_id),
+    dataStatus: String(r.data_status),
+    sessionBucket: String(r.session_bucket),
+    regime: String(r.regime),
+    signal: r.signal as ScalpingSignalRecord['signal'],
+    entryPrice: Number(r.entry_price),
+    stopLoss: r.stop_loss === null ? null : Number(r.stop_loss),
+    takeProfit: r.take_profit === null ? null : Number(r.take_profit),
+    estimatedSpreadPips: Number(r.estimated_spread_pips),
+    estimatedCostUsd: Number(r.estimated_cost_usd),
+    modelConfidence: r.model_confidence === null ? null : Number(r.model_confidence),
+    modelCalibrationStatus: String(r.model_calibration_status),
+    riskAmountUsd: Number(r.risk_amount_usd),
+    computedLots: Number(r.computed_lots),
+    rejectionReason: r.rejection_reason === null ? null : String(r.rejection_reason),
+    dailyPnlAtSignal: Number(r.daily_pnl_at_signal),
+    drawdownPctAtSignal: Number(r.drawdown_pct_at_signal),
+    noTradeStatus: Boolean(r.no_trade_status),
+    liveExecutionEnabled: false,
+  }));
 }
 
 export function checkDatabaseIntegrity(): { ok: boolean; detail: string; migrationsApplied: number; sizeBytes: number } {

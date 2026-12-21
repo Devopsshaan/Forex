@@ -533,8 +533,10 @@ export function runBacktest(
   const downRets = rets.filter((r) => r < 0);
   const downDev = downRets.length > 0 ? Math.sqrt(downRets.reduce((a, b) => a + b * b, 0) / downRets.length) : 0;
   const annFactor = Math.sqrt(Math.max(1, tradesPerYear));
-  const sharpeRatio = stdRet > 1e-9 && trades.length >= 2 ? (meanRet / stdRet) * annFactor : 0;
-  const sortinoRatio = downDev > 1e-9 && trades.length >= 2 ? (meanRet / downDev) * annFactor : 0;
+  const rawSharpe = stdRet > 1e-6 && trades.length >= 10 ? (meanRet / stdRet) * annFactor : 0;
+  const rawSortino = downDev > 1e-6 && trades.length >= 10 ? (meanRet / downDev) * annFactor : 0;
+  const sharpeRatio = Math.max(-20, Math.min(20, rawSharpe));
+  const sortinoRatio = Math.max(-20, Math.min(20, rawSortino));
 
   // Monthly breakdown
   const monthMap = new Map<string, { pnl: number; trades: number }>();

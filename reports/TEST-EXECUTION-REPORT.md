@@ -1,16 +1,26 @@
-# FOREX EMPIRE — Research & Verification Execution Report
+# FOREX EMPIRE 3.0 — Test & Study Execution Report
 
-Generated: 2026-12-21T15:58:55.974Z  
-Study Runtime: **23.45s**
+**Generated:** 2026-12-21T16:28:40.753Z
+**Research Script:** `npx tsx scripts/run-scalping-study.ts`
+**Study Runtime:** **49.06s**
+**Machine-Readable Artifacts:**
+- `reports/scalping-study-summary.json`
+- `reports/scalping-trades-oos.csv` (2188 simulated OOS pessimistic trades logged)
 
-## Executed Study Components
-- Real 730-day H1 downloads completed: **8/8 instruments**
-- Intraday cap probes completed: **8** + `XAUUSD=X` spot check (**404 / HTTP 404**)
-- Full-history + OOS backtests executed: **192** (96 full + 96 OOS)
-- Tiny-account strict min-lot backtests executed: **8**
-- Chronological ML validation bundles executed: **8**
-- Purged/embargoed walk-forward & stress suites executed: **5** (3/5 positive avg OOS)
-- Compounding & risk-of-ruin scenarios executed: **28** (1,000 iterations each)
-- Automated unit tests (`npx tsx tests/run-all.ts`): **21 passed, 0 failed**
-- TypeScript check (`tsc --noEmit` via `lint_applet`): **PASS (0 errors)**
-- Production build (`vite build` via `compile_applet`): **PASS**
+## Study Execution Checks
+- Priority instruments probed: `EURUSD`, `GBPUSD`, `USDJPY`, `XAUUSD (GC=F)`
+- M5 60d runs completed: **36** normal + **36** pessimistic full, **36** normal + **36** pessimistic OOS
+- H1 730d OOS runs completed: **36** normal + **36** pessimistic
+- M1 7d short-window runs completed: **36** exploratory
+- Phase 4 AI regime models evaluated: **16** model-instrument runs
+- Phase 8 micro-account scenarios evaluated: **192**
+- Multiple-testing summary (36 M5 OOS hypotheses): `PAPER TRADING CANDIDATE`: 0, `RESEARCH ONLY`: 5, `INSUFFICIENT DATA`: 9, `REJECTED`: 22
+
+## Automated Verification Results (Final Run)
+- Unit tests (`npx tsx tests/run-all.ts`): **26 passed, 0 failed**
+- TypeScript check (`tsc --noEmit`): **PASS**
+- Production build (`compile_applet`): **PASS**
+- Independent System Audit (`POST /api/audit/run`): **13 passed, 0 failed**
+- Phase 9 signal API (`POST /api/scalping/signals/evaluate` & `GET /api/scalping/signals`): **PASS** (`ok: true`, `liveExecutionEnabled: false`, immutable SQLite row logged)
+- Security ZIP export (`GET /api/export/zip`): **433,720 bytes**, **114 files**, **0 missing required reports/logs**, **0 leaked `.sqlite*`/`.env` files**
+

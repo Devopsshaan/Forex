@@ -10,8 +10,17 @@ import type {
   PredictionLogEntry,
   RiskConfig,
   StrategyId,
+  Timeframe,
 } from '../../shared/types.ts';
-import { api, statusColorClass, strategyLabel } from '../../lib/api.ts';
+import {
+  ALL_STRATEGIES,
+  SCALPING_STRATEGY_OPTIONS,
+  api,
+  statusColorClass,
+  strategyLabel,
+  type ScalpingSignalEntry,
+  type ScalpingStrategyId,
+} from '../../lib/api.ts';
 
 export function PredictionHistoryView() {
   const [logs, setLogs] = useState<PredictionLogEntry[]>([]);
@@ -109,16 +118,48 @@ export function PaperTradingView({
   const [stopLoss, setStopLoss] = useState('');
   const [takeProfit, setTakeProfit] = useState('');
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [scalpStrategy, setScalpStrategy] = useState<ScalpingStrategyId>('H_session_adaptive');
+  const [scalpTimeframe, setScalpTimeframe] = useState<Timeframe>('M5');
+  const [scalpRiskPct, setScalpRiskPct] = useState<number>(0.5);
+  const [scalpEvaluating, setScalpEvaluating] = useState(false);
+  const [latestSignal, setLatestSignal] = useState<ScalpingSignalEntry | null>(null);
+  const [scalpLogs, setScalpLogs] = useState<ScalpingSignalEntry[]>([]);
+  const [scalpNotice, setScalpNotice] = useState<string | null>(null);
+  const [scalpError, setScalpError] = useState<string | null>(null);
 
   const lastClose = marketBars[marketBars.length - 1]?.close ?? 1.085;
   const isGold = symbol === 'XAUUSD';
   const offset = isGold ? 12 : symbol === 'USDJPY' ? 0.35 : 0.0025;
 
   const load = async () => {
-    const res = await api.getPaperState();
+    const [res, sigRes] = await Promise.all([api.getPaperState(), api.getScalpingSignals(30)]);
     setAccount(res.account);
     setPositions(res.positions);
     setHistory(res.history);
+    setScalpLogs(sigRes.signals);
+    if (!latestSignal && sigRes.signals.length > 0) setLatestSignal(sigRes.signals[0]);
+  };
+
+  const evaluateSignal = async () => {
+    setScalpEvaluating(true);
+    setScalpError(null);
+    try {
+      const res = await api.evaluateScalpingSignal({
+        symbol,
+        timeframe: scalpTimeframe,
+        strategyId: scalpStrategy,
+        riskPerTradePct: scalpRiskPct,
+        logSignal: true,
+      });
+      setLatestSignal(res.signal);
+      setScalpNotice(res.dataNotice);
+      const sigRes = await api.getScalpingSignals(30);
+      setScalpLogs(sigRes.signals);
+    } catch (err) {
+      setScalpError(err instanceof Error ? err.message : 'Signal evaluation failed');
+    } finally {
+      setScalpEvaluating(false);
+    }
   };
 
   useEffect(() => {
@@ -236,7 +277,7 @@ export function PaperTradingView({
           <label className="text-[11px] text-slate-400">
             Strategy Attribution
             <select value={strategyId} onChange={(e) => setStrategyId(e.target.value as StrategyId)} className="mt-1 w-full border border-[#363a45] bg-[#090d16] px-2 py-1.5 text-xs text-slate-100">
-              {(['trend_following', 'breakout', 'mean_reversion', 'momentum', 'neural_prediction', 'adaptive_ensemble'] as StrategyId[]).map((id) => (
+              {ALL_STRATEGIES.map((id) => (
                 <option key={id} value={id}>
                   {strategyLabel(id)}
                 </option>
@@ -354,6 +395,154 @@ export function PaperTradingView({
             )}
           </tbody>
         </table>
+      </div>
+
+      {/* Phase 9: Immutable Scalping Forward Signal Monitor (Paper Only) */}
+      <div className="border border-[#2a2e39] bg-[#1e222d]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2a2e39] px-4 py-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-100">Scalping Forward Signal Monitor (Immutable Paper Log)</h2>
+            <p className="text-xs text-slate-500">
+              Evaluates strictly on completed real OHLC bars and logs each snapshot immutably to SQLite before future candles arrive. Live execution disabled.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={scalpStrategy}
+              onChange={(e) => setScalpStrategy(e.target.value as ScalpingStrategyId)}
+              className="border border-[#363a45] bg-[#090d16] px-2 py-1 text-xs text-slate-100"
+            >
+              {SCALPING_STRATEGY_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <select
+              value={scalpTimeframe}
+              onChange={(e) => setScalpTimeframe(e.target.value as Timeframe)}
+              className="border border-[#363a45] bg-[#090d16] px-2 py-1 text-xs text-slate-100"
+            >
+              {(['M1', 'M5', 'M15', 'M30', 'H1'] as Timeframe[]).map((tf) => (
+                <option key={tf} value={tf}>
+                  {tf}
+                </option>
+              ))}
+            </select>
+            <select
+              value={String(scalpRiskPct)}
+              onChange={(e) => setScalpRiskPct(Number(e.target.value))}
+              className="border border-[#363a45] bg-[#090d16] px-2 py-1 text-xs text-slate-100"
+            >
+              <option value="0.25">0.25% Risk</option>
+              <option value="0.5">0.50% Risk</option>
+              <option value="1">1.00% Risk</option>
+            </select>
+            <button
+              onClick={evaluateSignal}
+              disabled={scalpEvaluating}
+              className="bg-cyan-500 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-60"
+            >
+              {scalpEvaluating ? 'Evaluating...' : `Evaluate & Log ${symbol}`}
+            </button>
+          </div>
+        </div>
+
+        {scalpError && <div className="border-b border-red-500/30 bg-red-500/10 px-4 py-2 text-xs text-red-300">{scalpError}</div>}
+        {scalpNotice && <div className="border-b border-[#2a2e39] bg-[#131722] px-4 py-1.5 text-[11px] text-slate-400">{scalpNotice}</div>}
+
+        {latestSignal && (
+          <div className="grid grid-cols-2 gap-px border-b border-[#2a2e39] bg-[#2a2e39] text-xs md:grid-cols-6">
+            <div className="bg-[#131722] p-2.5">
+              <div className="text-[10px] text-slate-500">Signal / Status</div>
+              <div className={`mt-0.5 font-mono font-semibold ${latestSignal.signal === 'LONG' ? 'text-emerald-400' : latestSignal.signal === 'SHORT' ? 'text-red-400' : 'text-amber-400'}`}>
+                {latestSignal.signal}
+              </div>
+              <div className="text-[10px] text-slate-500">{latestSignal.symbol} {latestSignal.timeframe} · {latestSignal.dataStatus}</div>
+            </div>
+            <div className="bg-[#131722] p-2.5">
+              <div className="text-[10px] text-slate-500">Session / Regime</div>
+              <div className="mt-0.5 font-mono text-slate-200">{latestSignal.sessionBucket}</div>
+              <div className="text-[10px] text-slate-500">{latestSignal.regime}</div>
+            </div>
+            <div className="bg-[#131722] p-2.5">
+              <div className="text-[10px] text-slate-500">Entry / SL / TP</div>
+              <div className="mt-0.5 font-mono tabular-nums text-slate-200">{latestSignal.entryPrice}</div>
+              <div className="font-mono text-[10px] tabular-nums text-slate-500">
+                {latestSignal.stopLoss ?? '—'} / {latestSignal.takeProfit ?? '—'}
+              </div>
+            </div>
+            <div className="bg-[#131722] p-2.5">
+              <div className="text-[10px] text-slate-500">Est. Spread / Cost</div>
+              <div className="mt-0.5 font-mono tabular-nums text-slate-200">{latestSignal.estimatedSpreadPips.toFixed(2)} p</div>
+              <div className="font-mono text-[10px] tabular-nums text-slate-500">${latestSignal.estimatedCostUsd.toFixed(2)}</div>
+            </div>
+            <div className="bg-[#131722] p-2.5">
+              <div className="text-[10px] text-slate-500">Model Conf / Calib</div>
+              <div className="mt-0.5 font-mono tabular-nums text-slate-200">
+                {latestSignal.modelConfidence !== null ? `${latestSignal.modelConfidence.toFixed(1)}%` : '—'}
+              </div>
+              <div className="text-[10px] text-amber-400/90">{latestSignal.modelCalibrationStatus}</div>
+            </div>
+            <div className="bg-[#131722] p-2.5">
+              <div className="text-[10px] text-slate-500">Risk / Lots / DD</div>
+              <div className="mt-0.5 font-mono tabular-nums text-slate-200">
+                ${latestSignal.riskAmountUsd.toFixed(2)} · {latestSignal.computedLots.toFixed(2)}L
+              </div>
+              <div className="font-mono text-[10px] tabular-nums text-slate-500">
+                Day ${latestSignal.dailyPnlAtSignal.toFixed(2)} · DD {latestSignal.drawdownPctAtSignal.toFixed(2)}%
+              </div>
+            </div>
+            {latestSignal.rejectionReason && (
+              <div className="col-span-2 bg-[#131722] px-3 py-1.5 text-[11px] text-amber-300 md:col-span-6">
+                No-Trade Reason: {latestSignal.rejectionReason}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left font-mono text-[11px] tabular-nums">
+            <thead className="border-b border-[#2a2e39] text-slate-500">
+              <tr>
+                <th className="px-3 py-2">Logged (UTC)</th>
+                <th className="px-3 py-2">Inst / TF</th>
+                <th className="px-3 py-2">Strategy</th>
+                <th className="px-3 py-2">Session</th>
+                <th className="px-3 py-2">Signal</th>
+                <th className="px-3 py-2 text-right">Entry</th>
+                <th className="px-3 py-2 text-right">Spread</th>
+                <th className="px-3 py-2 text-right">Risk $</th>
+                <th className="px-3 py-2">Note / Rejection</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#222631]">
+              {scalpLogs.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="px-4 py-5 text-center font-sans text-xs text-slate-500">
+                    No immutable scalping signals logged yet. Click &ldquo;Evaluate &amp; Log&rdquo; to snapshot the current completed real bar.
+                  </td>
+                </tr>
+              ) : (
+                scalpLogs.slice(0, 12).map((s) => (
+                  <tr key={s.id} className="hover:bg-[#242936]">
+                    <td className="px-3 py-2 text-slate-400">{s.createdAt.slice(0, 19).replace('T', ' ')}</td>
+                    <td className="px-3 py-2 text-slate-200">{s.symbol} {s.timeframe}</td>
+                    <td className="px-3 py-2 text-slate-400">{s.strategyId}</td>
+                    <td className="px-3 py-2 text-slate-400">{s.sessionBucket}</td>
+                    <td className={`px-3 py-2 font-semibold ${s.signal === 'LONG' ? 'text-emerald-400' : s.signal === 'SHORT' ? 'text-red-400' : 'text-amber-400'}`}>
+                      {s.signal}
+                    </td>
+                    <td className="px-3 py-2 text-right text-slate-200">{s.entryPrice}</td>
+                    <td className="px-3 py-2 text-right text-slate-300">{s.estimatedSpreadPips.toFixed(2)}p</td>
+                    <td className="px-3 py-2 text-right text-slate-300">${s.riskAmountUsd.toFixed(2)}</td>
+                    <td className="max-w-[260px] truncate px-3 py-2 font-sans text-slate-500">{s.rejectionReason ?? 'Active candidate'}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

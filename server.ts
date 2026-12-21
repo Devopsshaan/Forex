@@ -12,12 +12,14 @@ import {
   getDb,
   getRiskConfig,
   insertPredictionLog,
+  insertScalpingSignal,
   listAuditReports,
   listBacktestRuns,
   listDatasets,
   listInstruments,
   listPaperTradeHistory,
   listPredictionLogs,
+  listScalpingSignals,
   resetPaperAccount,
   resolvePredictionOutcome,
   saveBacktestRun,
@@ -25,6 +27,12 @@ import {
   saveRiskConfig,
   upsertInstrument,
 } from './server/database.ts';
+import crypto from 'node:crypto';
+import {
+  evaluateLiveScalpingSignal,
+  SCALPING_STRATEGIES,
+  type ScalpingStrategyId,
+} from './server/scalpingEngine.ts';
 import {
   getGlobalTradingSessions,
   getMarketDataToCsv,
@@ -840,6 +848,124 @@ async function startServer() {
     const bal = Math.min(10_000_000, Math.max(1000, Number(req.body?.initialBalance ?? 100000) || 100000));
     const account = resetPaperAccount(bal);
     res.json({ ok: true, account });
+  });
+
+  // ── Phase 9: Immutable Scalping Forward Signal Engine (Paper Only) ─────
+  app.get('/api/scalping/signals', (req, res) => {
+    const limit = Math.min(200, Math.max(5, Number(req.query.limit ?? 50) || 50));
+    res.json({
+      liveBrokerExecutionEnabled: false,
+      strategies: SCALPING_STRATEGIES.map((s) => ({
+        id: s.id,
+        name: s.name,
+        requiresRealVolume: s.requiresRealVolume,
+        summary: s.summary,
+      })),
+      signals: listScalpingSignals(limit),
+    });
+  });
+
+  app.post('/api/scalping/signals/evaluate', async (req, res) => {
+    const schema = z.object({
+      symbol: z.string().min(3).max(12),
+      timeframe: z.enum(['M1', 'M5', 'M15', 'M30', 'H1']).default('M5'),
+      strategyId: z.enum([
+        'A_london_orb',
+        'B_ny_momentum',
+        'C_trend_pullback',
+        'D_liquidity_sweep',
+        'E_vol_contraction',
+        'F_vwap_reversion',
+        'G_mtf_confirm',
+        'H_session_adaptive',
+        'I_no_trade',
+      ]).default('H_session_adaptive'),
+      riskPerTradePct: z.number().min(0.1).max(2.0).default(0.5),
+      logSignal: z.boolean().default(true),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid scalping signal request', details: parsed.error.issues });
+
+    const symbol = parsed.data.symbol.toUpperCase();
+    const timeframe = parsed.data.timeframe;
+    const strategyId = parsed.data.strategyId as ScalpingStrategyId;
+    const inst = listInstruments().find((i) => i.symbol === symbol);
+    if (!inst) return res.status(404).json({ error: `Unknown instrument: ${symbol}` });
+
+    try {
+      const ds = await ensureRealDataset(symbol, timeframe, false);
+      if (ds.isSynthetic) return res.status(422).json({ error: 'Synthetic datasets are disallowed in scalping signal engine.' });
+      const bars = getDatasetBars(ds.id);
+      if (bars.length < 30) return res.status(422).json({ error: 'Insufficient real bars returned for signal evaluation.' });
+
+      const paper = getPaperAccountSnapshot();
+      const risk = getRiskConfig();
+      const effRiskPct = Math.min(risk.riskPerTradePct, parsed.data.riskPerTradePct);
+      const evalRes = evaluateLiveScalpingSignal(
+        bars,
+        inst,
+        timeframe,
+        strategyId,
+        paper.account.balance,
+        effRiskPct,
+        paper.account.dailyPnl,
+        paper.account.totalDrawdownPct
+      );
+
+      let modelConfidence: number | null = null;
+      let modelCalibrationStatus = 'UNAVAILABLE';
+      try {
+        const pred = runPredictionEngine(bars.slice(-500), symbol, timeframe, ds.id, ds.version, ds.status, false);
+        const taskA = pred.tasks.find((t) => t.taskId === 'TASK_A');
+        modelConfidence =
+          taskA && taskA.bullishProb !== null && taskA.bearishProb !== null
+            ? Number((Math.max(taskA.bullishProb, taskA.bearishProb) * 100).toFixed(1))
+            : null;
+        modelCalibrationStatus = pred.calibration.status;
+      } catch {
+        modelCalibrationStatus = 'INSUFFICIENT VALIDATION';
+      }
+
+      const record = {
+        id: `sig_${crypto.randomBytes(6).toString('hex')}`,
+        createdAt: new Date().toISOString(),
+        barTimestamp: evalRes.barTimestamp,
+        symbol,
+        timeframe,
+        strategyId,
+        dataStatus: ds.status,
+        sessionBucket: evalRes.sessionBucket,
+        regime: evalRes.regime,
+        signal: evalRes.signal,
+        entryPrice: evalRes.entryPrice,
+        stopLoss: evalRes.stopLoss,
+        takeProfit: evalRes.takeProfit,
+        estimatedSpreadPips: evalRes.estimatedSpreadPips,
+        estimatedCostUsd: evalRes.estimatedCostUsd,
+        modelConfidence,
+        modelCalibrationStatus,
+        riskAmountUsd: evalRes.riskAmountUsd,
+        computedLots: evalRes.computedLots,
+        rejectionReason: evalRes.rejectionReason,
+        dailyPnlAtSignal: Number(paper.account.dailyPnl.toFixed(2)),
+        drawdownPctAtSignal: Number(paper.account.totalDrawdownPct.toFixed(2)),
+        noTradeStatus: evalRes.signal === 'NO_TRADE',
+        liveExecutionEnabled: false as const,
+      };
+
+      if (parsed.data.logSignal) {
+        insertScalpingSignal(record);
+      }
+
+      res.json({
+        ok: true,
+        signal: record,
+        dataNotice:
+          'Exploratory candle-based signal using real Yahoo/CSV OHLC bars (not broker bid/ask tick execution). Live broker execution is disabled.',
+      });
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to evaluate scalping signal' });
+    }
   });
 
   // ── Risk Management ────────────────────────────────────────────────────

@@ -174,6 +174,56 @@ export const ALL_STRATEGIES: StrategyId[] = [
   'no_trade_baseline',
 ];
 
+export type ScalpingStrategyId =
+  | 'A_london_orb'
+  | 'B_ny_momentum'
+  | 'C_trend_pullback'
+  | 'D_liquidity_sweep'
+  | 'E_vol_contraction'
+  | 'F_vwap_reversion'
+  | 'G_mtf_confirm'
+  | 'H_session_adaptive'
+  | 'I_no_trade';
+
+export interface ScalpingSignalEntry {
+  id: string;
+  createdAt: string;
+  barTimestamp: number;
+  symbol: string;
+  timeframe: string;
+  strategyId: ScalpingStrategyId;
+  dataStatus: string;
+  sessionBucket: string;
+  regime: string;
+  signal: 'LONG' | 'SHORT' | 'NO_TRADE';
+  entryPrice: number;
+  stopLoss: number | null;
+  takeProfit: number | null;
+  estimatedSpreadPips: number;
+  estimatedCostUsd: number;
+  modelConfidence: number | null;
+  modelCalibrationStatus: string;
+  riskAmountUsd: number;
+  computedLots: number;
+  rejectionReason: string | null;
+  dailyPnlAtSignal: number;
+  drawdownPctAtSignal: number;
+  noTradeStatus: boolean;
+  liveExecutionEnabled: false;
+}
+
+export const SCALPING_STRATEGY_OPTIONS: Array<{ id: ScalpingStrategyId; label: string }> = [
+  { id: 'A_london_orb', label: 'A. London ORB' },
+  { id: 'B_ny_momentum', label: 'B. NY Momentum' },
+  { id: 'C_trend_pullback', label: 'C. Trend Pullback' },
+  { id: 'D_liquidity_sweep', label: 'D. Liquidity Sweep' },
+  { id: 'E_vol_contraction', label: 'E. Vol Contraction' },
+  { id: 'F_vwap_reversion', label: 'F. VWAP Reversion (Vol-gated)' },
+  { id: 'G_mtf_confirm', label: 'G. MTF Trend Confirm' },
+  { id: 'H_session_adaptive', label: 'H. Session Adaptive' },
+  { id: 'I_no_trade', label: 'I. No-Trade Baseline' },
+];
+
 export const api = {
   getHealth: () =>
     request<{
@@ -322,6 +372,23 @@ export const api = {
     iterations?: number;
   }) =>
     request<CompoundingResponse>('/api/compounding/run', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getScalpingSignals: (limit = 50) =>
+    request<{
+      liveBrokerExecutionEnabled: boolean;
+      strategies: Array<{ id: ScalpingStrategyId; name: string; requiresRealVolume: boolean; summary: string }>;
+      signals: ScalpingSignalEntry[];
+    }>(`/api/scalping/signals?limit=${limit}`),
+  evaluateScalpingSignal: (payload: {
+    symbol: string;
+    timeframe: Timeframe;
+    strategyId: ScalpingStrategyId;
+    riskPerTradePct?: number;
+    logSignal?: boolean;
+  }) =>
+    request<{ ok: boolean; signal: ScalpingSignalEntry; dataNotice: string }>('/api/scalping/signals/evaluate', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

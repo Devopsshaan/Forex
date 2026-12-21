@@ -509,5 +509,65 @@ test('Compounding lab required-capital math, determinism, zero-trade baseline & 
   assert.ok(s1.p05EndBalance <= s1.p50EndBalance && s1.p50EndBalance <= s1.p95EndBalance);
 });
 
+// ── FOREX EMPIRE 3.0 Scalping Engine Tests ────────────────────────────────
+import {
+  applyMultipleTestingCorrections,
+  buildExecutionConfig,
+  evaluateLiveScalpingSignal,
+  runScalpingBacktest,
+} from '../server/scalpingEngine.ts';
+
+test('Scalping engine I_no_trade produces zero trades and 100% no-trade days', () => {
+  const cfg = buildExecutionConfig(eurusd, 'normal');
+  const res = runScalpingBacktest(fixture.bars, eurusd, 'H1', 'I_no_trade', cfg);
+  assert.equal(res.totalTrades, 0);
+  assert.equal(res.returnPct, 0);
+  assert.equal(res.maxEquityDrawdownPct, 0);
+  assert.equal(res.daily.noTradeDayPct, 100);
+});
+
+test('Scalping engine F_vwap_reversion disables itself when volume is absent (Spot FX)', () => {
+  const zeroVolBars = fixture.bars.map((b) => ({ ...b, tickVolume: 0 }));
+  const cfg = buildExecutionConfig(eurusd, 'normal');
+  const res = runScalpingBacktest(zeroVolBars, eurusd, 'H1', 'F_vwap_reversion', cfg);
+  assert.equal(res.dataSufficiency, 'INSUFFICIENT_VOLUME_DATA');
+  assert.equal(res.totalTrades, 0);
+});
+
+test('Scalping engine pessimistic cost config always incurs >= normal spread & slippage parameters', () => {
+  const norm = buildExecutionConfig(eurusd, 'normal');
+  const pess = buildExecutionConfig(eurusd, 'pessimistic');
+  assert.ok(pess.baseSpreadPips >= norm.baseSpreadPips);
+  assert.ok(pess.commissionPerLot >= norm.commissionPerLot);
+  assert.ok(pess.slippagePips + pess.latencyPips > norm.slippagePips + norm.latencyPips);
+  assert.ok(pess.newsSpreadMultiplier >= norm.newsSpreadMultiplier);
+});
+
+test('Scalping engine BH-FDR & Deflated Sharpe produce bounded monotonic adjustments', () => {
+  const cfg = buildExecutionConfig(eurusd, 'normal');
+  const r1 = runScalpingBacktest(fixture.bars, eurusd, 'H1', 'A_london_orb', cfg);
+  const r2 = runScalpingBacktest(fixture.bars, eurusd, 'H1', 'C_trend_pullback', cfg);
+  const r3 = runScalpingBacktest(fixture.bars, eurusd, 'H1', 'D_liquidity_sweep', cfg);
+  r1.rawPValue = 0.01;
+  r2.rawPValue = 0.25;
+  r3.rawPValue = 0.8;
+  applyMultipleTestingCorrections([r1, r2, r3]);
+  assert.ok(r1.bhAdjustedQValue >= r1.rawPValue && r1.bhAdjustedQValue <= 1);
+  assert.ok(r2.bhAdjustedQValue >= r1.bhAdjustedQValue && r2.bhAdjustedQValue <= 1);
+  assert.ok(r3.bhAdjustedQValue >= r2.bhAdjustedQValue && r3.bhAdjustedQValue <= 1);
+  assert.ok(r1.deflatedSharpeProb >= 0 && r1.deflatedSharpeProb <= 100);
+});
+
+test('Scalping live evaluator enforces daily loss stop, VWAP volume gate & min lot on tiny account', () => {
+  const halted = evaluateLiveScalpingSignal(fixture.bars, eurusd, 'H1', 'C_trend_pullback', 1000, 0.5, -35, 3.5);
+  assert.equal(halted.signal, 'NO_TRADE');
+  assert.ok(halted.rejectionReason !== null);
+
+  const zeroVol = fixture.bars.map((b) => ({ ...b, tickVolume: 0 }));
+  const vwap = evaluateLiveScalpingSignal(zeroVol, eurusd, 'H1', 'F_vwap_reversion', 100000, 0.5, 0, 0);
+  assert.equal(vwap.signal, 'NO_TRADE');
+  assert.ok(/volume/i.test(vwap.rejectionReason ?? ''));
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);
