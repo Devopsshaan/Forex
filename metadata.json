@@ -1,0 +1,6 @@
+{
+  "name": "FOREX EMPIRE",
+  "description": "Quantitative Forex and Gold (XAUUSD) intelligence terminal featuring buying/selling pressure estimation, calibrated multi-model next-candle prediction, chronological event-driven backtesting, walk-forward validation, isolated paper trading, risk controls, and independent technical auditing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

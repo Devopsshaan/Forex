@@ -1,0 +1,249 @@
+import type {
+  AuditReport,
+  BacktestConfig,
+  BacktestResult,
+  DataSourceStatus,
+  DatasetMeta,
+  InstrumentConfig,
+  OHLCBar,
+  PaperAccount,
+  PaperPosition,
+  PaperTradeHistoryItem,
+  PredictionBundle,
+  PredictionLogEntry,
+  PressureSnapshot,
+  RiskCheckResult,
+  RiskConfig,
+  SessionInfo,
+  StrategyId,
+  Timeframe,
+  ValidationReport,
+} from '../shared/types.ts';
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    ...init,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(typeof data?.error === 'string' ? data.error : `Request failed (${res.status})`);
+  }
+  return data as T;
+}
+
+export interface WatchlistRow {
+  instrument: InstrumentConfig;
+  status: DataSourceStatus;
+  isSynthetic: boolean;
+  lastClose: number | null;
+  prevClose: number | null;
+  changePct: number | null;
+  spreadPips: number;
+  lastTimestamp: number | null;
+  netPressure: number;
+  atr: number | null;
+  tickActivity: number;
+  rowCount: number;
+  datasetVersion: string | null;
+}
+
+export interface OverviewResponse {
+  overallStatus: DataSourceStatus;
+  statusExplanation: string;
+  sessions: SessionInfo[];
+  watchlist: WatchlistRow[];
+  riskEmergencyShutdown: boolean;
+  paperEquity: number;
+  paperPositionsCount: number;
+  serverTimeUtc: string;
+}
+
+export const api = {
+  getHealth: () =>
+    request<{
+      ok: boolean;
+      softwareVersion: string;
+      liveFeedConnected: boolean;
+      liveBrokerExecutionEnabled: boolean;
+      overallDataStatus: DataSourceStatus;
+      database: { ok: boolean; detail: string; migrationsApplied: number; sizeBytes: number };
+      datasetCount: number;
+      realDatasetCount: number;
+      syntheticDatasetCount: number;
+      serverTimeUtc: string;
+    }>('/api/health'),
+  getOverview: () => request<OverviewResponse>('/api/overview'),
+  getInstruments: () => request<InstrumentConfig[]>('/api/instruments'),
+  upsertInstrument: (inst: InstrumentConfig) =>
+    request<{ ok: boolean; instruments: InstrumentConfig[] }>('/api/instruments', {
+      method: 'POST',
+      body: JSON.stringify(inst),
+    }),
+  getDatasets: () => request<DatasetMeta[]>('/api/datasets'),
+  importCsv: (payload: { symbol: string; timeframe: Timeframe; csvText: string }) =>
+    request<{ ok: boolean; dataset: DatasetMeta; warnings: string[] }>('/api/datasets/import-csv', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteDataset: (id: string) =>
+    request<{ ok: boolean }>(`/api/datasets/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  getMarketData: (symbol: string, timeframe: Timeframe, limit = 260) =>
+    request<{ dataset: DatasetMeta; bars: OHLCBar[]; pressure: PressureSnapshot }>(
+      `/api/market-data/${encodeURIComponent(symbol)}/${encodeURIComponent(timeframe)}?limit=${limit}`
+    ),
+  syncMarketData: (symbol: string, timeframe: Timeframe) =>
+    request<{ ok: boolean; dataset: DatasetMeta }>('/api/market-data/sync', {
+      method: 'POST',
+      body: JSON.stringify({ symbol, timeframe }),
+    }),
+  syncAllMarketData: () =>
+    request<{ ok: boolean; synced: string[]; failed: Array<{ symbol: string; error: string }> }>(
+      '/api/market-data/sync-all',
+      { method: 'POST' }
+    ),
+  getMtf: (symbol: string) =>
+    request<{
+      symbol: string;
+      timeframes: Array<{
+        timeframe: Timeframe;
+        status: DataSourceStatus;
+        isSynthetic: boolean;
+        regime?: string;
+        bullishProb?: number | null;
+        bearishProb?: number | null;
+        modelAgreement?: number;
+        gateState: string;
+        netPressure?: number;
+        atr?: number;
+        brierScore?: number | null;
+      }>;
+    }>(`/api/mtf/${encodeURIComponent(symbol)}`),
+  runPrediction: (symbol: string, timeframe: Timeframe, logToHistory = true) =>
+    request<PredictionBundle>('/api/predictions/run', {
+      method: 'POST',
+      body: JSON.stringify({ symbol, timeframe, logToHistory }),
+    }),
+  getPredictionHistory: (limit = 200) => request<PredictionLogEntry[]>(`/api/predictions/history?limit=${limit}`),
+  runBacktest: (config: Partial<BacktestConfig> & { symbol: string; timeframe: Timeframe; strategyId: StrategyId }) =>
+    request<BacktestResult>('/api/backtests/run', {
+      method: 'POST',
+      body: JSON.stringify(config),
+    }),
+  getBacktestHistory: () => request<BacktestResult[]>('/api/backtests/history'),
+  compareStrategies: (symbol: string, timeframe: Timeframe, initialBalance = 100000, riskPerTradePct = 1.0) =>
+    request<{
+      symbol: string;
+      timeframe: Timeframe;
+      datasetVersion: string;
+      isSynthetic: boolean;
+      results: Array<{
+        strategyId: StrategyId;
+        reproducibilityHash: string;
+        isSynthetic: boolean;
+        dataStatus: DataSourceStatus;
+        metrics: BacktestResult['metrics'];
+      }>;
+    }>('/api/backtests/compare', {
+      method: 'POST',
+      body: JSON.stringify({ symbol, timeframe, initialBalance, riskPerTradePct }),
+    }),
+  runValidation: (config: BacktestConfig) =>
+    request<ValidationReport>('/api/validation/run', {
+      method: 'POST',
+      body: JSON.stringify(config),
+    }),
+  getPaperState: () =>
+    request<{ account: PaperAccount; positions: PaperPosition[]; history: PaperTradeHistoryItem[] }>('/api/paper/state'),
+  placePaperOrder: (payload: {
+    symbol: string;
+    direction: 'LONG' | 'SHORT';
+    stopLoss: number;
+    takeProfit: number;
+    requestedLots?: number;
+    strategyId: StrategyId;
+    slippagePips?: number;
+    isMartingaleAttempt?: boolean;
+  }) =>
+    request<{ ok: boolean; riskCheck: RiskCheckResult; position?: PaperPosition }>('/api/paper/order', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  closePaperPosition: (id: string) =>
+    request<{ ok: boolean; closed: PaperTradeHistoryItem }>(`/api/paper/close/${encodeURIComponent(id)}`, {
+      method: 'POST',
+    }),
+  resetPaperAccount: (initialBalance = 100000) =>
+    request<{ ok: boolean; account: PaperAccount }>('/api/paper/reset', {
+      method: 'POST',
+      body: JSON.stringify({ initialBalance }),
+    }),
+  getRisk: () => request<RiskConfig>('/api/risk'),
+  saveRisk: (risk: Omit<RiskConfig, 'prohibitMartingale' | 'prohibitUnboundedGrid' | 'prohibitLotDoublingAfterLoss'>) =>
+    request<{ ok: boolean; risk: RiskConfig }>('/api/risk', {
+      method: 'PUT',
+      body: JSON.stringify(risk),
+    }),
+  runAudit: () => request<AuditReport>('/api/audit/run', { method: 'POST' }),
+  getAuditReports: () => request<AuditReport[]>('/api/audit/reports'),
+  backupDatabase: () =>
+    request<{ ok: boolean; backupFile: string; bytes: number; createdAt: string }>('/api/database/backup', {
+      method: 'POST',
+    }),
+};
+
+export function formatTs(unixSeconds: number | null | undefined): string {
+  if (!unixSeconds) return '—';
+  const d = new Date(unixSeconds * 1000);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+}
+
+export function statusColorClass(status: DataSourceStatus | string): string {
+  switch (status) {
+    case 'LIVE':
+    case 'ACTIONABLE_CANDIDATE':
+    case 'VALIDATED':
+    case 'HEALTHY':
+    case 'PASS':
+      return 'text-emerald-400';
+    case 'HISTORICAL':
+    case 'DELAYED':
+      return 'text-cyan-400';
+    case 'SIMULATED':
+    case 'INSUFFICIENT VALIDATION':
+    case 'LOW MODEL AGREEMENT':
+    case 'NO TRADE':
+    case 'DEGRADED':
+      return 'text-amber-400';
+    case 'DISCONNECTED':
+    case 'DATA UNAVAILABLE':
+    case 'FAIL':
+      return 'text-red-400';
+    default:
+      return 'text-slate-400';
+  }
+}
+
+export function strategyLabel(id: StrategyId): string {
+  const map: Record<StrategyId, string> = {
+    trend_following: 'Trend Following (EMA Cross)',
+    breakout: 'Donchian Breakout',
+    mean_reversion: 'Mean Reversion (RSI)',
+    momentum: 'ATR Momentum',
+    neural_prediction: 'Neural Prediction (Online)',
+    adaptive_ensemble: 'Adaptive Regime Ensemble',
+  };
+  return map[id] ?? id;
+}
+
+export function downloadCsv(filename: string, content: string): void {
+  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
