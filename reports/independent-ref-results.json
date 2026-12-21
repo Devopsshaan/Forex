@@ -1,0 +1,161 @@
+{
+  "generatedAtUtc": "2026-12-21T17:33:28.698Z",
+  "passed": 17,
+  "failed": 0,
+  "total": 17,
+  "checks": [
+    {
+      "group": "HTF_LOGIC",
+      "id": "htf_ref_SYNTH_DETERMINISTIC_1200",
+      "description": "Independent batch H1(9/21)+H4(5/13) completed-candle match on SYNTH_DETERMINISTIC_1200 (1200 M5 bars)",
+      "expected": "diff <= 1e-10, biasMismatches=0, futureLeaks=0",
+      "actual": "diff=0.00e+0, biasMismatches=0, futureLeaks=0",
+      "maxDiff": "0.00e+0",
+      "passed": true
+    },
+    {
+      "group": "HTF_LOGIC",
+      "id": "htf_ref_EURUSD_M5_REAL_FROZEN",
+      "description": "Independent batch H1(9/21)+H4(5/13) completed-candle match on EURUSD_M5_REAL_FROZEN (16966 M5 bars)",
+      "expected": "diff <= 1e-10, biasMismatches=0, futureLeaks=0",
+      "actual": "diff=0.00e+0, biasMismatches=0, futureLeaks=0",
+      "maxDiff": "0.00e+0",
+      "passed": true
+    },
+    {
+      "group": "HTF_LOGIC",
+      "id": "htf_ref_XAUUSD_GCF_M5_REAL_FROZEN",
+      "description": "Independent batch H1(9/21)+H4(5/13) completed-candle match on XAUUSD_GCF_M5_REAL_FROZEN (13477 M5 bars)",
+      "expected": "diff <= 1e-10, biasMismatches=0, futureLeaks=0",
+      "actual": "diff=0.00e+0, biasMismatches=0, futureLeaks=0",
+      "maxDiff": "0.00e+0",
+      "passed": true
+    },
+    {
+      "group": "EXECUTION_COSTS",
+      "id": "ref_eurusd_long_rt",
+      "description": "EURUSD LONG 1.50 lot textbook round-trip (spread+slip+lat+comm+swap)",
+      "expected": "gross=150.00, spread=18.00, slipLat=12.00, comm=10.50, swap=9.30, net=100.20",
+      "actual": "gross=150.00, spread=18.00, slipLat=12.00, comm=10.50, swap=9.30, net=100.20",
+      "maxDiff": "0.0000",
+      "passed": true
+    },
+    {
+      "group": "EXECUTION_COSTS",
+      "id": "ref_eurusd_short_swap_credit",
+      "description": "EURUSD SHORT 1.00 lot mirror fill + Wednesday 3x swap credit",
+      "expected": "filledGross=84.00, comm=7.00, swap=-5.40, net=82.40",
+      "actual": "filledGross=84.00, comm=7.00, swap=-5.40, net=82.40",
+      "maxDiff": "0.0000",
+      "passed": true
+    },
+    {
+      "group": "EXECUTION_COSTS",
+      "id": "ref_usdjpy_fx_conv",
+      "description": "USDJPY 1.00 lot JPY->USD conversion @ exit 152.95 minus $7 comm",
+      "expected": "$352.59",
+      "actual": "$352.59",
+      "maxDiff": "0.0046",
+      "passed": true
+    },
+    {
+      "group": "EXECUTION_COSTS",
+      "id": "ref_xauusd_pip_tick",
+      "description": "XAUUSD spot (100 oz) pip ($0.10) & tick ($0.01) USD values",
+      "expected": "pip=$10.00, tick=$1.00",
+      "actual": "pip=$10.00, tick=$1.00",
+      "maxDiff": "0.000000",
+      "passed": true
+    },
+    {
+      "group": "EXECUTION_COSTS",
+      "id": "ref_zero_cost_identity",
+      "description": "Zero-cost XAUUSD 0.25 lot (+$4.50 * 25 oz = $112.50 exact)",
+      "expected": "net=gross=$112.50",
+      "actual": "net=$112.50, gross=$112.50",
+      "maxDiff": "0.000000",
+      "passed": true
+    },
+    {
+      "group": "EXECUTION_COSTS",
+      "id": "ref_dst_rollover",
+      "description": "NY 17:00 rollover DST shift (EST 22:00 UTC vs EDT 21:00 UTC)",
+      "expected": "winCross=3, winMiss=0, sumCross=3",
+      "actual": "winCross=3, winMiss=0, sumCross=3",
+      "maxDiff": "0",
+      "passed": true
+    },
+    {
+      "group": "LOT_SIZING_MARGIN",
+      "id": "ref_500_xau_reject",
+      "description": "$500 @ 0.25% ($1.25), XAUUSD $4 SL -> raw 0.0031 < 0.01 min lot",
+      "expected": "REJECTED (raw=0.0031)",
+      "actual": "REJECTED (raw=0.0031)",
+      "maxDiff": "0",
+      "passed": true
+    },
+    {
+      "group": "LOT_SIZING_MARGIN",
+      "id": "ref_500_eu_floor",
+      "description": "$500 @ 1.0% ($5.00), EURUSD 20p SL -> floor 0.02 lots, actualRisk $4.00, margin $73.33",
+      "expected": "lots=0.02, risk=$4.00, margin=$73.33",
+      "actual": "lots=0.02, risk=$4.00, margin=$73.33",
+      "maxDiff": "0.0033",
+      "passed": true
+    },
+    {
+      "group": "LOT_SIZING_MARGIN",
+      "id": "ref_1000_margin_cap",
+      "description": "$1,000 @ 10x leverage caps EURUSD 0.10 requested -> 0.09 affordable lots",
+      "expected": "lots=0.09, risk=$9.00, margin=$990.00",
+      "actual": "lots=0.09, risk=$9.00, margin=$990.00",
+      "maxDiff": "0.0000",
+      "passed": true
+    },
+    {
+      "group": "LOT_SIZING_MARGIN",
+      "id": "ref_usdjpy_margin",
+      "description": "USDJPY 1.00 lot margin @ 30x leverage = $100,000 / 30 = $3,333.33",
+      "expected": "$3333.33",
+      "actual": "$3333.33",
+      "maxDiff": "0.0000",
+      "passed": true
+    },
+    {
+      "group": "BACKTEST_RECON",
+      "id": "recon_EURUSD_C_trend_pullback",
+      "description": "Production backtest ledger reconciliation on real EURUSD M5 (470 trades)",
+      "expected": "balErr < $0.50, maxIdentityErr < $0.05, badLots=0",
+      "actual": "balErr=$0.04, maxIdentityErr=$0.010, badLots=0",
+      "maxDiff": "0.040",
+      "passed": true
+    },
+    {
+      "group": "BACKTEST_RECON",
+      "id": "recon_EURUSD_G_mtf_confirm",
+      "description": "Production backtest ledger reconciliation on real EURUSD M5 (220 trades)",
+      "expected": "balErr < $0.50, maxIdentityErr < $0.05, badLots=0",
+      "actual": "balErr=$0.02, maxIdentityErr=$0.010, badLots=0",
+      "maxDiff": "0.020",
+      "passed": true
+    },
+    {
+      "group": "BACKTEST_RECON",
+      "id": "recon_XAUUSD_B_ny_momentum",
+      "description": "Production backtest ledger reconciliation on real XAUUSD M5 (210 trades)",
+      "expected": "balErr < $0.50, maxIdentityErr < $0.05, badLots=0",
+      "actual": "balErr=$0.06, maxIdentityErr=$0.010, badLots=0",
+      "maxDiff": "0.060",
+      "passed": true
+    },
+    {
+      "group": "BACKTEST_RECON",
+      "id": "recon_XAUUSD_G_mtf_confirm",
+      "description": "Production backtest ledger reconciliation on real XAUUSD M5 (132 trades)",
+      "expected": "balErr < $0.50, maxIdentityErr < $0.05, badLots=0",
+      "actual": "balErr=$0.01, maxIdentityErr=$0.010, badLots=0",
+      "maxDiff": "0.010",
+      "passed": true
+    }
+  ]
+}
